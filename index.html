@@ -151,6 +151,21 @@ input{width:100%}
 .idea .hd{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px}
 .idea .pieces{display:flex;gap:6px;flex-wrap:wrap}
 .vbars{display:grid;grid-template-columns:auto 1fr auto;gap:8px;align-items:center;font-size:12px;margin:3px 0}
+/* player modal tabs */
+.mtabs{display:flex;gap:4px;margin:12px 0 14px;border-bottom:1px solid var(--line);padding-bottom:0}
+.mtab{background:transparent;border:none;border-bottom:2px solid transparent;padding:7px 14px;font:700 12.5px var(--dsp);letter-spacing:.8px;color:var(--muted);cursor:pointer;white-space:nowrap;margin-bottom:-1px}
+.mtab:hover{color:var(--fg)}
+.mtab.on{color:var(--accent);border-bottom-color:var(--accent)}
+.mpane{display:none}.mpane.on{display:block}
+/* analysis narrative */
+.ai-block{background:var(--panel2);border:1px solid var(--line);border-left:4px solid var(--purple);border-radius:10px;padding:14px;margin-bottom:12px}
+.ai-block p{font-size:13.5px;line-height:1.65;color:var(--fg);margin-bottom:8px}
+.ai-block p:last-child{margin-bottom:0}
+.ai-label{font:700 10px var(--dsp);letter-spacing:1.2px;color:var(--purple);margin-bottom:8px}
+.factor-row{display:flex;align-items:center;gap:10px;padding:7px 0;border-bottom:1px solid var(--line);font-size:12.5px}
+.factor-row:last-child{border:none}
+.factor-icon{font-size:16px;width:22px;text-align:center;flex:0 0 auto}
+.factor-val{margin-left:auto;font-weight:700;font-size:13px}
 </style>
 </head>
 <body>
@@ -172,6 +187,10 @@ input{width:100%}
   <div class="foot" id="foot"></div>
 </div>
 <div class="modal" id="modal" hidden><div class="sheet" id="sheet"></div></div>
+<script src="snaps.js?v=2"></script>
+<script src="chart.js?v=1"></script>
+<script src="warroom.js?v=17"></script>
+<script src="dynastyengine.js?v=1"></script>
 </body>
 <script>
 /* Rest-of-Season Trade Value Chart — transcribed from Nick's league chart (After Week 7).
@@ -1198,43 +1217,117 @@ function statBlock(p){
  } else {h+=`<div class="help">Loading game log &amp; matchup data…</div>`;loadStatsAll().then(()=>{if(S.modalPid===p.id&&document.getElementById('modal')&&!document.getElementById('modal').hidden)openPlayer(p.id);});}
  return h;
 }
+function generateAnalysis(p){
+ const o=outlook(p);const mine=me().players.includes(p.id);const isFA=!S.rosters.some(r=>r.players.includes(p.id));
+ const f=S.statsLoaded?recentForm(p):null;
+ const mu=playerMatchup(p);const pr=proj(p.id,p.pos);
+ const ch=chartOf(p);const bs=mine?buySell(p):null;
+ // Age curve context
+ const agePeak={QB:28,RB:25,WR:27,TE:27};const peak=agePeak[p.pos]||27;
+ const ageDiff=p.age?p.age-peak:0;
+ const ageCtx=!p.age?"Age unknown — treat as upside asset.":ageDiff<=-3?`At ${p.age}, ${p.name.split(' ')[0]} is ${Math.abs(ageDiff)} years from his expected peak — dynasty prime window is ahead.`:ageDiff<=-1?`At ${p.age}, he's right at his peak production window for a ${p.pos}.`:ageDiff<=1?`At ${p.age}, he's at or near peak — squeeze value now, eye the exit in 2 years.`:ageDiff<=3?`At ${p.age}, he's past the typical ${p.pos} peak. Production can hold, but volume risk rises yearly.`:`At ${p.age}, he's aging out of dynasty value — treat as a win-now rental, not a long-term piece.`;
+ // Value context
+ const mkt=p.market||0;const shk=p.shark||0;const blend=p.blend||0;
+ const valCtx=blend>7000?`His blend value of ${fmt(blend)} places him in the elite tier — upper-crust assets command a 1st-round pick or better in return.`:blend>5000?`At ${fmt(blend)}, he's a top-24 dynasty asset — real value, real leverage in trades.`:blend>3000?`His blend of ${fmt(blend)} sits in the mid-tier. Useful, but not untouchable — the right offer gets this done.`:blend>1500?`At ${fmt(blend)}, he's a depth piece. Good upside stash, but managers move these for modest returns.`:`Low blend value (${fmt(blend)}) — he's a speculative hold or a roster cut candidate.`;
+ // Market vs shark gap
+ let marketCtx='';
+ if(mkt&&shk){const gap=(shk-mkt)/Math.max(mkt,1)*100;marketCtx=gap>15?`The Shark chart values him <b>${Math.round(gap)}% higher</b> than the live market — he's flying under radar. Buy window is open.`:gap<-15?`Live market is running <b>${Math.round(Math.abs(gap))}% ahead</b> of Shark's value — could be hype. Sell into the spike.`:`Market and Shark are aligned — fair price consensus.`;}
+ // Form context
+ let formCtx='';
+ if(f){const diff=f.l3-f.avg;formCtx=Math.abs(diff)<2?`His last 3 games (${f.l3} avg) match his season floor of ${f.avg} — consistent, no red flags.`:diff>0?`He's trending up — last 3 average of <b>${f.l3}</b> vs a ${f.avg} season baseline. Momentum is real.`:`Recent form has cooled: last 3 at ${f.l3} vs season avg ${f.avg}. Watch the next 2 weeks before selling low.`;}
+ // Matchup context
+ let muCtx='';
+ if(mu&&!mu.bye&&mu.rank!=null){const q=matchupQual(mu.rank,mu.n);muCtx=`This week's draw: <b>${mu.home?'vs':'@'} ${mu.opp}</b> — that's a <span style="color:${q.clr}">${q.word.toLowerCase()}</span> matchup for ${p.pos}s (${ord(mu.rank)} of ${mu.n} defenses).${pr!=null?' Projected '+pr+' points.':''}`;}else if(mu&&mu.bye){muCtx=`On <b>BYE</b> this week — no fantasy value.`;}
+ // Ownership context
+ const ownerCtx=mine?`He's on <b>your roster</b>. ${bs?bs.label+' signal — '+metaOf(p).note:'Hold unless a premium offer comes.'}`:isFA?`<b>Free agent</b> — available on waivers or FAAB right now.`:`Owned by <b>${ownerOf(p.id)||'another team'}</b>. You'll need to make a trade.`;
+ // Dynasty verdict
+ const verdict=o.phase==='Peak'||o.phase==='Prime'?`Bottom line: ${p.name.split(' ')[0]} is in his dynasty prime. He belongs on the right roster for the next 2-3 years.`:o.phase==='Rising'||o.phase==='Breakout'?`Bottom line: This is an emerging asset. Buy before the market fully prices him in.`:o.phase==='Declining'||o.phase==='Aging'?`Bottom line: Sell into strength. His best days are behind him — maximize return before the market corrects.`:`Bottom line: He's in a holding pattern. Monitor usage trends before making a move.`;
+ let h=`<div class="ai-block">`;
+ h+=`<div class="ai-label">🧠 DYNASTY PROFILE</div>`;
+ h+=`<p>${ageCtx}</p>`;
+ h+=`<p>${valCtx}</p>`;
+ if(marketCtx)h+=`<p>${marketCtx}</p>`;
+ if(formCtx)h+=`<p>${formCtx}</p>`;
+ h+=`</div>`;
+ // Key factors grid
+ h+=`<div class="ai-label" style="color:var(--blue);margin-bottom:8px">📊 KEY FACTORS</div>`;
+ h+=`<div style="border:1px solid var(--line);border-radius:10px;padding:0 12px;margin-bottom:12px">`;
+ h+=`<div class="factor-row"><span class="factor-icon">📅</span><span>Age</span><span class="factor-val" style="color:${ageDiff<=0?'var(--green)':ageDiff<=2?'var(--warn)':'var(--bad)'}">${p.age||'—'}</span></div>`;
+ h+=`<div class="factor-row"><span class="factor-icon">⚡</span><span>Dynasty grade</span><span class="factor-val" style="color:${gradeColor(p.grade)}">${p.grade||'—'}</span></div>`;
+ h+=`<div class="factor-row"><span class="factor-icon">📈</span><span>Trajectory</span><span class="factor-val" style="color:${o.clr}">${o.arrow} ${esc(o.phase)}</span></div>`;
+ if(f){h+=`<div class="factor-row"><span class="factor-icon">🔥</span><span>Last 3 avg</span><span class="factor-val" style="color:${f.l3>f.avg*1.1?'var(--green)':f.l3<f.avg*0.9?'var(--bad)':'var(--fg)'}">${f.l3} pts</span></div>`;}
+ if(p.tgtShare!=null&&p.pos!=='RB'){h+=`<div class="factor-row"><span class="factor-icon">🎯</span><span>Target share</span><span class="factor-val" style="color:${p.tgtShare>0.22?'var(--green)':p.tgtShare>0.14?'var(--warn)':'var(--bad)'}">${Math.round(p.tgtShare*100)}%</span></div>`;}
+ if(p.snapPct!=null){h+=`<div class="factor-row"><span class="factor-icon">🏃</span><span>Snap share</span><span class="factor-val" style="color:${p.snapPct>0.65?'var(--green)':p.snapPct>0.45?'var(--warn)':'var(--bad)'}">${Math.round(p.snapPct*100)}%</span></div>`;}
+ if(ch){h+=`<div class="factor-row"><span class="factor-icon">📋</span><span>ROS chart rank</span><span class="factor-val">#${ch.rank}</span></div>`;}
+ h+=`</div>`;
+ if(muCtx)h+=`<div class="card" style="border-left:4px solid var(--blue);margin-bottom:12px"><div class="reason">${muCtx}</div></div>`;
+ h+=`<div class="card" style="border-left:4px solid var(--purple);margin-bottom:12px"><div class="reason"><b>Ownership:</b> ${ownerCtx}</div></div>`;
+ h+=`<div class="ai-block" style="border-left-color:var(--yellow)"><div class="ai-label" style="color:var(--yellow)">⚡ VERDICT</div><p style="font-weight:600">${verdict}</p></div>`;
+ return h;
+}
+
 function openPlayer(id){
  const p=P(id);if(!p)return;S.modalPid=id;const mine=me().players.includes(id);const bs=mine?buySell(p):null;
  const mkt=p.market!=null?fmt(p.market):"—";
- let h=`<div class="x" onclick="closeModal()">&times;</div>`;
- h+=`<div class="row" style="gap:10px;align-items:center">${posBadge(p.pos)}<div><div class="big" style="font-size:20px">${esc(p.name)} ${injTag(p.inj)}</div><div class="meta">${teamBadge(p.tm)} ${p.age?'Age '+p.age:''} · ${p.pos}${posrankOf(p.id)||''} · <span style="color:${gradeColor(p.grade)}">${p.tier}</span></div></div></div>`;
- h+=`<div class="grid cards" style="margin:12px 0"><div class="card"><h3>Blend</h3><div class="stat num" style="color:var(--yellow);font-size:24px">${fmt(p.blend)}</div></div><div class="card"><h3>Market</h3><div class="stat num" style="font-size:24px">${mkt}</div></div><div class="card"><h3>Shark</h3><div class="stat num" style="font-size:24px">${fmt(p.shark)}</div></div><div class="card"><h3>Grade</h3><div class="stat" style="color:${gradeColor(p.grade)};font-size:24px">${p.grade}</div></div></div>`;
  const isFA=!S.rosters.some(r=>r.players.includes(id));
- const o=outlook(p);
+ const o=outlook(p);const ch=chartOf(p);
+
+ let h=`<div class="x" onclick="closeModal()">&times;</div>`;
+ // Header
+ h+=`<div class="row" style="gap:10px;align-items:center;margin-bottom:4px">${posBadge(p.pos)}<div><div class="big" style="font-size:20px">${esc(p.name)} ${injTag(p.inj)}</div><div class="meta">${teamBadge(p.tm)} ${p.age?'Age '+p.age:''} · ${p.pos}${posrankOf(p.id)||''} · <span style="color:${gradeColor(p.grade)}">${p.tier}</span></div></div></div>`;
+ // Value row
+ h+=`<div class="grid cards" style="margin:10px 0 0"><div class="card"><h3>Blend</h3><div class="stat num" style="color:var(--yellow);font-size:22px">${fmt(p.blend)}</div></div><div class="card"><h3>Market</h3><div class="stat num" style="font-size:22px">${mkt}</div></div><div class="card"><h3>Shark</h3><div class="stat num" style="font-size:22px">${fmt(p.shark)}</div></div><div class="card"><h3>Grade</h3><div class="stat" style="color:${gradeColor(p.grade)};font-size:22px">${p.grade}</div></div></div>`;
+
+ // Tab nav
+ h+=`<div class="mtabs"><button class="mtab on" onclick="switchMTab(this,'pov-${id}')">📋 OVERVIEW</button><button class="mtab" onclick="switchMTab(this,'pan-${id}')">🧠 ANALYSIS</button><button class="mtab" onclick="switchMTab(this,'ptr-${id}')">💱 TRADE</button></div>`;
+
+ // OVERVIEW pane
+ h+=`<div class="mpane on" id="pov-${id}">`;
  h+=`<div class="card" style="border-left:4px solid ${o.clr};margin-bottom:10px"><div class="row" style="justify-content:space-between"><div class="big" style="font-size:15px">Dynasty outlook <span style="color:${o.clr};font-family:var(--dsp)">${o.arrow} ${esc(o.phase)}</span></div><div class="dim" style="font-size:12px">${esc(o.win)}</div></div></div>`;
- // ROS trade chart context
- const ch=chartOf(p);
  if(ch||chartTrend(p)){const tagTxt=ch&&ch.tag===1?'<span style="color:var(--green);font-weight:700">BUY</span>':ch&&ch.tag===2?'<span style="color:var(--red);font-weight:700">SELL</span>':'';
-   h+=`<div class="card" style="border-left:4px solid var(--PICK);margin-bottom:10px"><div class="row" style="justify-content:space-between"><div class="big" style="font-size:14px">📊 ROS Trade Chart ${chartBadges(p)}</div><div style="font-weight:700;color:var(--PICK)">${ch?ch.v+' pts':'off-chart (1)'}</div></div><div class="reason" style="margin-top:3px">${ch?`Ranked <b>#${ch.rank}</b> on the rest-of-season chart (${esc(chartGen())}).`:''} ${tagTxt?'The chart author tags him a '+tagTxt+'.':''} ${chartTrend(p)?'<span style="color:var(--green)">Trending up ↗.</span>':''} <span class="dim">Win-now value — distinct from the dynasty blend above.</span></div></div>`;}
+   h+=`<div class="card" style="border-left:4px solid var(--PICK);margin-bottom:10px"><div class="row" style="justify-content:space-between"><div class="big" style="font-size:14px">📊 ROS Chart ${chartBadges(p)}</div><div style="font-weight:700;color:var(--PICK)">${ch?ch.v+' pts':'off-chart'}</div></div><div class="reason" style="margin-top:3px">${ch?`Ranked <b>#${ch.rank}</b> (${esc(chartGen())}).`:''} ${tagTxt?'Tagged '+tagTxt+'.':''} ${chartTrend(p)?'<span style="color:var(--green)">Trending up ↗</span>':''}</div></div>`;}
  h+=statBlock(p);
- if(mine&&bs)h+=`<div class="help"><b>My take:</b> <span class="tag ${bs.cls}">${bs.label}</span> ${esc(p.note||metaOf(p).note||"")}</div>`;
- else if(isFA)h+=`<div class="help"><b>Free agent — available.</b> Add via FAAB/waivers. ${esc(p.note||metaOf(p).note||"")}</div>`;
- else h+=`<div class="help"><b>On ${esc(ownerOf(id)||'another team')}.</b> ${esc(p.note||metaOf(p).note||"")}</div>`;
+ if(mine&&bs)h+=`<div class="help" style="margin-top:8px"><b>Your signal:</b> <span class="tag ${bs.cls}">${bs.label}</span> ${esc(p.note||metaOf(p).note||"")}</div>`;
+ else if(isFA)h+=`<div class="help" style="margin-top:8px"><b>Free agent.</b> Add via FAAB/waivers. ${esc(p.note||metaOf(p).note||"")}</div>`;
+ else h+=`<div class="help" style="margin-top:8px"><b>On ${esc(ownerOf(id)||'another team')}.</b> ${esc(p.note||metaOf(p).note||"")}</div>`;
+ h+=`</div>`;// end overview
+
+ // ANALYSIS pane
+ h+=`<div class="mpane" id="pan-${id}">${generateAnalysis(p)}</div>`;
+
+ // TRADE pane
+ h+=`<div class="mpane" id="ptr-${id}">`;
  if(mine){
    const ideas=sellIdeas(p);
-   h+=`<h3 style="margin:14px 0 8px;font-size:16px">💰 Selling ${esc(p.name.split(" ")[0])}? Ask for one of these</h3>`;
-   if(!ideas.length)h+=`<div class="dim">No clean comp packages on other rosters right now — he's tough to match. Ask for a young piece + a pick.</div>`;
+   h+=`<div class="ai-label" style="color:var(--green);margin-bottom:10px">💰 SELLING ${esc(p.name.split(' ')[0].toUpperCase())}? ASK FOR ONE OF THESE</div>`;
+   if(!ideas.length)h+=`<div class="dim">No clean packages match right now — he's tough to replicate. Ask for a young starter + a 2027 1st.</div>`;
    ideas.forEach(d=>{const ratio=d.total/Math.max(p.blend,1);const[tag,clr]=sellTag(ratio);
-     h+=`<div class="idea"><div class="hd"><div class="dim" style="font-size:12px">from <b style="color:var(--fg)">${esc(d.from)}</b></div><span class="tag" style="color:${clr};border:1px solid ${clr}">${tag} · ${fmt(d.total)}</span></div><div class="pieces">${d.items.map(pieceChip).join("")}</div>${d.needFit?'<div class="reason" style="color:var(--green)">✓ fixes a need</div>':''}</div>`;
+     h+=`<div class="idea"><div class="hd"><div class="dim" style="font-size:12px">from <b style="color:var(--fg)">${esc(d.from)}</b></div><span class="tag" style="color:${clr};border:1px solid ${clr}">${tag} · ${fmt(d.total)}</span></div><div class="pieces">${d.items.map(pieceChip).join("")}</div>${d.needFit?'<div class="reason" style="color:var(--green);margin-top:5px">✓ addresses a roster need</div>':''}</div>`;
    });
  } else if(isFA){
-   h+=`<h3 style="margin:14px 0 8px;font-size:16px">📥 Add ${esc(p.name.split(" ")[0])}</h3><div class="dim">He's a free agent — no trade needed. Spend FAAB or a waiver claim. ${p.market!=null&&p.shark>p.market?'The market hasn\'t caught on yet — get ahead of it.':'Stash for the upside.'}</div>`;
+   h+=`<div class="ai-label" style="color:var(--blue);margin-bottom:10px">📥 ADD ${esc(p.name.split(' ')[0].toUpperCase())} — FREE AGENT</div>`;
+   h+=`<div class="card"><div class="reason">He's available — no trade needed. Use FAAB or a waiver claim. ${p.market!=null&&p.shark>p.market?'<b>Shark value exceeds market price</b> — get ahead of the surge.':'Good upside stash at low cost.'}</div></div>`;
  } else {
    const ideas=buyIdeas(p);
-   h+=`<h3 style="margin:14px 0 8px;font-size:16px">🎯 Want ${esc(p.name.split(" ")[0])}? Offer one of these</h3>`;
-   if(!ideas.length)h+=`<div class="dim">Hard to match from your roster without touching a cornerstone — may take a 2027 1st + a young WR.</div>`;
+   h+=`<div class="ai-label" style="color:var(--blue);margin-bottom:10px">🎯 WANT ${esc(p.name.split(' ')[0].toUpperCase())}? OFFER ONE OF THESE</div>`;
+   if(!ideas.length)h+=`<div class="dim">Hard to build a package without touching a cornerstone — likely takes a 2027 1st + a young piece minimum.</div>`;
    ideas.forEach(d=>{const ratio=d.total/Math.max(p.blend,1);const[tag,clr]=buyTag(ratio);
      h+=`<div class="idea"><div class="hd"><div class="dim" style="font-size:12px">you give</div><span class="tag" style="color:${clr};border:1px solid ${clr}">${tag} · ${fmt(d.total)}</span></div><div class="pieces">${d.items.map(pieceChip).join("")}</div></div>`;
    });
  }
- h+=`<div class="reason" style="margin-top:10px">Packages are built from <b>real current rosters</b> + pick values (blend of live market + Shark). Aim fair-to-slightly-in-your-favor; the other manager sees value too.</div>`;
+ h+=`<div class="reason" style="margin-top:10px;color:var(--dim)">Packages built from real current rosters + live pick values. Aim fair-to-slightly-in-your-favor.</div>`;
+ h+=`</div>`;// end trade pane
+
  const sheet=$("#sheet");if(sheet){sheet.innerHTML=h;$("#modal").hidden=false;}
 }
+function switchMTab(btn,paneId){
+ const sheet=btn.closest('#sheet');if(!sheet)return;
+ sheet.querySelectorAll('.mtab').forEach(b=>b.classList.remove('on'));
+ sheet.querySelectorAll('.mpane').forEach(p=>p.classList.remove('on'));
+ btn.classList.add('on');
+ const pane=document.getElementById(paneId);if(pane)pane.classList.add('on');
+}
+window.switchMTab=switchMTab;
 function closeModal(){const m=$("#modal");if(m)m.hidden=true;S.modalPid=null;}
 function openMatchup(mid,week){const data=S.matchByWeek[week];if(!data)return;const sides=data.filter(m=>String(m.matchup_id)===String(mid));if(sides.length<2)return;
  const isCur=week===S.week;
@@ -1712,734 +1805,4 @@ async function boot(){
 }
 boot();
 
-</script>
-<script>
-/* ===================== WAR ROOM INTEL — live usage trends · verdict engine · trade plans · live alerts · SOS =====================
-   Plugs into the war-room engine (S, CFG, P, me, dnPts, loadStatsAll, NAV, RENDER…). Every verdict carries the numbers that drove it. */
-(function(){
-"use strict";
-const IW={ready:false,err:null,ws:[],tm:{},tmN:32,pl:{},sum:{},rk:{},fc:{},trending:[],deadline:null,at:null,liveAt:null};
-window.IW=IW;
-const POS4=["QB","RB","WR","TE"];
-const CLIFF={QB:33,RB:27,WR:29,TE:30};      // age where the dynasty value curve starts bending down
-const HOT={QB:8,RB:12,WR:15,TE:6};          // "producing like a starter" positional rank line (last 3 games)
-const PEAK={QB:5,RB:8,WR:10,TE:4};          // "peak / elite stretch" line
-const r1=x=>x==null||isNaN(x)?null:Math.round(x*10)/10;
-const pc=x=>x==null||isNaN(x)?"—":Math.round(x*100)+"%";
-const avg=a=>{a=a.filter(v=>v!=null&&!isNaN(v));return a.length?a.reduce((s,x)=>s+x,0)/a.length:null;};
-const clamp=(x,lo,hi)=>Math.max(lo,Math.min(hi,x));
-const sgn=x=>x>0?"+"+x:String(x);
-const isLong=inj=>!!inj&&/^(ir|pup|sus|out|doubt)/i.test(inj);
-const isInj=inj=>!!inj&&/^(ir|pup|sus|out|doubt|quest)/i.test(inj);
-function first(n){return esc((n||"").split(" ")[0]);}
-
-/* ---------- styles (tokens match the war-room theme; also defines --green/--red the engine references) ---------- */
-const css=`:root{--green:#35d07f;--red:#ff5667}
-.iq-card{background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--line);border-radius:12px;padding:13px;margin-bottom:11px;min-width:0}
-.iq-hd{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.iq-nm{font-family:var(--dsp);font-weight:600;font-size:17px}
-.iq-pill{display:inline-flex;align-items:center;gap:4px;font-family:var(--dsp);font-weight:700;font-size:11px;letter-spacing:.6px;text-transform:uppercase;padding:3px 8px;border-radius:20px;white-space:nowrap}
-.iq-g{background:#082a1b;color:#45d884;border:1px solid #124a30}.iq-r{background:#301016;color:#ff7486;border:1px solid #5a2029}
-.iq-y{background:#2a2206;color:#ffce7a;border:1px solid #4a3a10}.iq-b{background:#0e2238;color:#7cc0ff;border:1px solid #1d3c5e}
-.iq-n{background:var(--panel2);color:var(--muted);border:1px solid var(--line)}
-.iq-why{font-size:14px;margin:8px 0 6px;line-height:1.45}
-.iq-facts{display:flex;gap:5px;flex-wrap:wrap;margin-top:6px}
-.iq-fact{font-size:11.5px;padding:2px 7px;border-radius:5px;background:var(--panel2);border:1px solid var(--line);color:var(--muted);white-space:nowrap}
-.iq-fact.g{color:#45d884;border-color:#124a30}.iq-fact.r{color:#ff7486;border-color:#5a2029}.iq-fact.y{color:#ffce7a;border-color:#4a3a10}
-.iq-strip{display:grid;grid-template-columns:repeat(4,1fr);gap:5px;margin-top:9px}
-.iq-wk{background:var(--panel2);border:1px solid var(--line);border-radius:7px;padding:5px 4px;text-align:center;min-width:0}
-.iq-wk b{display:block;font-family:var(--dsp);font-size:15px;line-height:1.1}.iq-wk span{font-size:10px;color:var(--dim);display:block}
-.iq-use{display:grid;grid-template-columns:repeat(auto-fit,minmax(92px,1fr));gap:6px;margin-top:8px}
-.iq-u{background:var(--panel2);border-radius:7px;padding:6px 8px;min-width:0}
-.iq-u h5{margin:0;font-family:var(--dsp);font-weight:500;font-size:10.5px;letter-spacing:.5px;text-transform:uppercase;color:var(--dim)}
-.iq-u div{font-family:var(--dsp);font-weight:600;font-size:14px}
-.iq-sos{display:grid;grid-template-columns:repeat(4,1fr);gap:5px;margin-top:8px}
-.iq-sc{border-radius:7px;padding:5px 4px;text-align:center;font-size:11px;font-family:var(--dsp);min-width:0}
-.iq-sc.easy{background:#082a1b;color:#45d884;border:1px solid #124a30}.iq-sc.hard{background:#301016;color:#ff7486;border:1px solid #5a2029}
-.iq-sc.mid{background:#2a2206;color:#ffce7a;border:1px solid #4a3a10}.iq-sc.bye{background:var(--panel2);color:var(--dim);border:1px solid var(--line)}
-.iq-sc b{display:block;font-size:13px}
-.iq-timing{font-size:12.5px;color:var(--fg);background:var(--panel2);border-radius:8px;padding:7px 9px;margin-top:8px;border:1px dashed var(--line)}
-.iq-btns{display:flex;gap:6px;flex-wrap:wrap;margin-top:9px}
-.iq-btn{font-family:var(--dsp);font-weight:600;font-size:12px;letter-spacing:.4px;text-transform:uppercase;background:var(--panel2);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:7px 11px;cursor:pointer}
-.iq-btn:hover{border-color:var(--blue)}.iq-btn.pri{border-color:var(--blue);color:var(--blue)}
-.iq-sec{font-family:var(--dsp);font-size:13px;letter-spacing:1px;text-transform:uppercase;margin:20px 0 9px;display:flex;align-items:center;gap:8px}
-.iq-sec .ct{color:var(--dim);font-weight:400;font-size:12px;letter-spacing:.3px;text-transform:none}
-.iq-filt{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 12px}
-.iq-arrow{font-family:var(--dsp);font-weight:700;font-size:16px}
-.iq-swap{display:grid;grid-template-columns:1fr auto 1fr;gap:8px;align-items:center;margin-top:8px}
-.iq-side{background:var(--panel2);border-radius:8px;padding:8px;min-width:0}
-.iq-side h5{margin:0 0 4px;font-family:var(--dsp);font-size:10.5px;letter-spacing:.6px;text-transform:uppercase;color:var(--dim)}
-.iq-hdx{font-size:12px;color:var(--muted)}
-.iq-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;margin:10px 0 4px}
-.iq-done{opacity:.45}
-@media(max-width:560px){.iq-swap{grid-template-columns:1fr}.iq-swap .iq-x{text-align:center}}`;
-const st=document.createElement("style");st.textContent=css;document.head.appendChild(st);
-
-/* ---------- build: per-player weekly usage + per-team offense context from Sleeper weekly stats ---------- */
-function iBuild(){
- const ws=[];for(let w=1;w<S.week;w++){const s=S.statsByWeek&&S.statsByWeek[w];if(s&&Object.keys(s).length>100)ws.push(w);}
- IW.ws=ws;const tm={},pl={};
- ws.forEach(w=>{const sw=S.statsByWeek[w];
-  for(const id in sw){const p0=S.players[id];if(!p0||!p0.team||!POS4.includes(p0.position))continue;const s=sw[id];const T=p0.team;
-   const t=tm[T]||(tm[T]={w:{}});const k=t.w[w]||(t.w[w]={tgt:0,car:0,patt:0,pyd:0,pts:0,snp:0});
-   const tg=s.rec_tgt||0,ca=s.rush_att||0,pa=s.pass_att||0,sn=s.off_snp||0;
-   k.tgt+=tg;k.car+=ca;if(p0.position==="QB"){k.patt+=pa;k.pyd+=s.pass_yd||0;}
-   const pts=dnPts(s);if(pts>0)k.pts+=pts;if((s.tm_off_snp||0)>k.snp)k.snp=s.tm_off_snp;
-   if(sn>0||tg||ca||pa)(pl[id]||(pl[id]={g:[]})).g.push({w,pts,tg,ca,pa,sn,ts:s.tm_off_snp||0,rz:(s.rec_rz_tgt||0)+(s.rush_rz_att||0)+(p0.position==="QB"?(s.pass_rz_att||0):0)});
-  }});
- const teams=Object.keys(tm);
- teams.forEach(T=>{const wk=Object.values(tm[T].w).filter(k=>k.snp>0||k.patt>0);const n=wk.length||1,sm=f=>wk.reduce((s,k)=>s+k[f],0);
-  Object.assign(tm[T],{g:wk.length,pyd:sm("pyd")/n,patt:sm("patt")/n,car:sm("car")/n,tgt:sm("tgt")/n,pts:sm("pts")/n});tm[T].run=tm[T].car/Math.max(1,tm[T].car+tm[T].patt);});
- const rankBy=(f,key)=>[...teams].sort((a,b)=>tm[b][f]-tm[a][f]).forEach((T,i)=>tm[T][key]=i+1);
- rankBy("pyd","pydRk");rankBy("pts","ptsRk");rankBy("run","runRk");
- IW.tm=tm;IW.tmN=teams.length||32;IW.pl=pl;IW.sum={};
- // positional ranks: last-3 and season PPG (min 2 games)
- const rk={};POS4.forEach(pos=>rk[pos]={l3:{},ppg:{}});
- const byPos={QB:[],RB:[],WR:[],TE:[]};
- Object.keys(pl).forEach(id=>{const s=iSum(id);if(s&&s.games>=2&&byPos[s.pos])byPos[s.pos].push([id,s]);});
- POS4.forEach(pos=>{[...byPos[pos]].sort((a,b)=>b[1].l3-a[1].l3).forEach(([id],i)=>rk[pos].l3[id]=i+1);
-  [...byPos[pos]].sort((a,b)=>b[1].ppg-a[1].ppg).forEach(([id],i)=>rk[pos].ppg[id]=i+1);});
- IW.rk=rk;IW.vcache={};try{IW.needs=needPos();}catch(e){IW.needs=[];}
-}
-function iSum(id){
- if(IW.sum[id]!==undefined)return IW.sum[id];
- const rec=IW.pl[id],p0=S.players[id]||{};if(!rec||!rec.g.length){IW.sum[id]=null;return null;}
- const T=p0.team,t=IW.tm[T],pos=p0.position;
- const g=rec.g.map(x=>{const k=t&&t.w[x.w];return {...x,sh:k&&k.tgt?x.tg/k.tgt:0,csh:k&&k.car?x.ca/k.car:0,snp:x.ts?x.sn/x.ts:null,op:pos==="QB"?x.pa+x.ca:x.tg+x.ca};});
- const L=g.slice(-3),E=g.length>=5?g.slice(0,-3):null;
- const f=(a,k)=>a&&a.length?avg(a.map(x=>x[k])):null;
- const s={pos,games:g.length,g};
- ["pts","op","tg","ca","sh","csh","snp","rz"].forEach(k=>{s[k]=f(g,k);s[k+"L"]=f(L,k);s[k+"E"]=E?f(E,k):null;});
- s.ppg=s.pts;s.l3=s.ptsL;
- const lastW=IW.ws[IW.ws.length-1];
- s.strip=IW.ws.slice(-4).map(w=>{const x=g.find(y=>y.w===w);if(x)return{w,pts:x.pts,tg:x.tg,ca:x.ca,snp:x.snp};const bye=!(S.sched&&S.sched[w]&&S.sched[w][T]);return{w,bye,dnp:!bye};});
- const recentWs=IW.ws.slice(-5);
- s.missed=recentWs.filter(w=>!g.find(y=>y.w===w)&&S.sched&&S.sched[w]&&S.sched[w][T]).length;
- s.returning=s.missed>0&&g.length>0&&g[g.length-1].w===lastW&&recentWs.slice(0,-1).some(w=>!g.find(y=>y.w===w)&&S.sched&&S.sched[w]&&S.sched[w][T]);
- s.volR=s.opE?s.opL/s.opE:1;
- s.dSh=s.shE!=null?s.shL-s.shE:null;s.dCsh=s.cshE!=null?s.cshL-s.cshE:null;s.dSnp=(s.snpE!=null&&s.snpL!=null)?s.snpL-s.snpE:null;
- IW.sum[id]=s;return s;
-}
-const rkL3=(id,pos)=>IW.rk[pos]&&IW.rk[pos].l3[id]||null;
-const rkSzn=(id,pos)=>IW.rk[pos]&&IW.rk[pos].ppg[id]||null;
-
-/* ---------- scores ---------- */
-function volScore(s){return r1(clamp(5+(s.volR-1)*12.5,0,10));}
-function oppScore(p,s){const t=IW.tm[p.tm]||{},n=IW.tmN;
- const team=k=>t[k]?(n+1-t[k])/n*10:5;const snapS=s.snpL!=null?clamp(s.snpL/0.9*10,0,10):5;
- if(p.pos==="WR"||p.pos==="TE")return r1(0.5*clamp((s.shL||0)/(p.pos==="TE"?0.22:0.28)*10,0,10)+0.3*snapS+0.2*team("pydRk"));
- if(p.pos==="RB")return r1(0.45*clamp((s.cshL||0)/0.65*10,0,10)+0.2*clamp((s.shL||0)/0.12*10,0,10)+0.2*snapS+0.15*team("ptsRk"));
- if(p.pos==="QB")return r1(0.6*clamp((s.l3||0)/24*10,0,10)+0.4*team("pydRk"));
- return 5;}
-function role(p,s){if(!s)return"";if(p.pos==="WR")return s.shL>=0.24?"Alpha WR1 role":s.shL>=0.18?"Locked-in No. 2":s.shL>=0.12?"Rotational":"Fringe";
- if(p.pos==="TE")return s.shL>=0.2?"Top target":s.shL>=0.13?"Steady target":"Blocking / rotational";
- if(p.pos==="RB")return s.cshL>=0.6?"Bellcow":s.cshL>=0.4?"Lead back":s.cshL>=0.25?"Committee":"Backup";
- if(p.pos==="QB"){const r=rkL3(p.id,"QB");return r&&r<=6?"Elite QB1 form":r&&r<=12?"QB1 form":r&&r<=20?"QB2":"Low-end";}return"";}
-function trendArrow(s){if(!s||s.l3==null||!s.ppg)return{a:"→",c:"var(--muted)",t:"flat"};const r=s.l3/s.ppg;
- return r>=1.15?{a:"↑",c:"var(--green)",t:"up"}:r<=0.85?{a:"↓",c:"var(--red)",t:"down"}:{a:"→",c:"var(--yellow)",t:"steady"};}
-
-/* ---------- schedule strength (DvP from engine: rank 1 = defense allowing the most points to the position) ---------- */
-function iSched(p,n){n=n||4;const out=[];const dv=S.dvp;for(let w=S.week;w<S.week+n;w++){const sch=S.sched&&S.sched[w];if(!sch||!Object.keys(sch).length)continue;
-  const c=sch[p.tm];if(!c){out.push({w,bye:true});continue;}const rank=dv&&dv.ranks[c.opp]?dv.ranks[c.opp][p.pos]:null;const N=dv?dv.n:32;
-  const q=rank==null?"mid":rank/N<=0.34?"easy":rank/N>=0.67?"hard":"mid";out.push({w,opp:c.opp,home:c.home,rank,q,pg:dv&&dv.pg[c.opp]?dv.pg[c.opp][p.pos]:null});}
- const easy=out.filter(x=>x.q==="easy").length,hard=out.filter(x=>x.q==="hard").length;
- const lead=[];for(const x of out){if(x.bye)continue;if(x.q==="easy")lead.push(x);else break;}
- return {cells:out,easy,hard,leadEasy:lead.length};}
-function sosStrip(p){const sc=iSched(p,4);if(!sc.cells.length)return"";
- return `<div class="iq-sos">${sc.cells.map(c=>c.bye?`<div class="iq-sc bye">W${c.w}<b>BYE</b></div>`:`<div class="iq-sc ${c.q}" title="${c.pg!=null?c.pg+' pts/g allowed to '+p.pos:''}">W${c.w} ${c.home?'':'@'}<b>${esc(c.opp)}</b>${c.rank?ord(c.rank)+' vs '+p.pos:''}</div>`).join("")}</div>`;}
-
-/* ---------- team context labels ---------- */
-function teammates(p,grp){const out=[];for(const id in S.players){const q=S.players[id];if(q.team===p.tm&&grp.includes(q.position)&&id!==p.id)out.push(id);}return out;}
-function iCtx(p,s){
- const out=[],t=IW.tm[p.tm],n=IW.tmN;if(!t||!t.g)return out;
- const passer=["WR","TE","QB"].includes(p.pos);
- if(passer&&t.pydRk<=5)out.push({t:`Pass offense top-5 (#${t.pydRk} · ${Math.round(t.pyd)} ypg)`,c:"g"});
- else if(passer&&t.pydRk>=n-4)out.push({t:`Bottom-5 pass offense (#${t.pydRk} · ${Math.round(t.pyd)} ypg)`,c:"r"});
- if(t.run>=0.47)out.push({t:`Run-heavy scheme (${pc(t.run)} runs)`,c:p.pos==="RB"?"g":p.pos==="QB"?"":"r"});
- else if(t.run<=0.37)out.push({t:`Pass-heavy (${pc(1-t.run)} dropbacks)`,c:p.pos==="RB"?"r":"g"});
- if(t.ptsRk<=6)out.push({t:`Top-6 fantasy offense (#${t.ptsRk})`,c:"g"});else if(t.ptsRk>=n-5)out.push({t:`Bottom-6 offense (#${t.ptsRk})`,c:"r"});
- const vac=iVacated(p);if(vac)out.push({t:vac.txt,c:"g",vac});
- const rival=iRival(p,s);if(rival)out.push({t:rival.txt,c:"r",rival});
- return out;}
-function grpOf(pos){return pos==="RB"?["RB"]:pos==="QB"?["QB"]:["WR","TE"];}
-function iVacated(p){if(p.pos==="QB"||!p.tm||p.tm==="FA")return null;const grp=grpOf(p.pos);
- const gone=teammates(p,grp).map(id=>({id,q:S.players[id],s:iSum(id)})).filter(x=>x.s&&isLong(x.q.injury_status)&&(p.pos==="RB"?(x.s.cshL||0)>=0.35:(x.s.shL||0)>=0.14));
- if(!gone.length)return null;const g=gone.sort((a,b)=>(b.s.opL||0)-(a.s.opL||0))[0];
- const nm=g.q.full_name||((g.q.first_name||"")+" "+(g.q.last_name||""));
- return {txt:`Depleted ${p.pos==="RB"?"backfield":"pass-catcher room"}: ${nm} (${g.q.injury_status}) vacates ~${r1(g.s.opL)} ${p.pos==="RB"?"touches":"targets"}/g — opportunity`,id:g.id};}
-function iRival(p,s){if(!s||p.pos==="QB")return null;const grp=grpOf(p.pos);const key=p.pos==="RB"?"dCsh":"dSh";if(s[key]==null||s[key]>-0.03)return null;
- const r=teammates(p,grp).map(id=>({id,q:S.players[id],s:iSum(id)})).filter(x=>x.s&&x.s[key]!=null&&x.s[key]>=0.05&&!isLong(x.q.injury_status)).sort((a,b)=>b.s[key]-a.s[key])[0];
- if(!r)return null;const nm=r.q.full_name||r.q.last_name;const kk=p.pos==="RB"?"csh":"sh";
- return {txt:`${nm} eating into the role (${pc(r.s[kk+"E"])}→${pc(r.s[kk+"L"])} ${p.pos==="RB"?"carry":"target"} share)`,id:r.id};}
-
-/* ---------- the verdict engine ---------- */
-const ACT={
- "SELL HIGH":{cls:"iq-r",tag:"t-sell",lbl:"Sell High",clr:"var(--red)",ord:0},
- "SELL":{cls:"iq-r",tag:"t-sell",lbl:"Sell",clr:"var(--red)",ord:1},
- "BUY LOW":{cls:"iq-g",tag:"t-buy",lbl:"Buy Low",clr:"var(--green)",ord:2},
- "HOLD ↑":{cls:"iq-g",tag:"t-buy",lbl:"Hold ↑",clr:"var(--green)",ord:2},
- "CORE":{cls:"iq-b",tag:"t-hold",lbl:"Core",clr:"var(--blue)",ord:3},
- "HOLD":{cls:"iq-y",tag:"t-hold",lbl:"Hold",clr:"var(--yellow)",ord:4},
- "STASH":{cls:"iq-y",tag:"t-stash",lbl:"Stash",clr:"var(--yellow)",ord:5},
- "CUT":{cls:"iq-n",tag:"t-sell",lbl:"Cut/Flip",clr:"var(--muted)",ord:6}};
-function iFacts(p,s){const F=[];if(!s)return F;const pos=p.pos;
- const rL=rkL3(p.id,pos),rS=rkSzn(p.id,pos);
- F.push({t:`L3 ${r1(s.l3)} ppg${rL?` (${pos}${rL})`:''} vs ${r1(s.ppg)} szn${rS?` (${pos}${rS})`:''}`,c:s.l3>=s.ppg*1.1?"g":s.l3<=s.ppg*0.85?"r":""});
- if(pos==="WR"||pos==="TE"){if(s.shE!=null)F.push({t:`Tgt share ${pc(s.shE)}→${pc(s.shL)}`,c:s.dSh>=0.03?"g":s.dSh<=-0.03?"r":""});else F.push({t:`Tgt share ${pc(s.shL)}`,c:""});
-  F.push({t:`${r1(s.tgL)} tgt/g L3${s.tgE!=null?` (was ${r1(s.tgE)})`:''}`,c:s.tgE!=null&&s.tgL>=s.tgE+1.5?"g":s.tgE!=null&&s.tgL<=s.tgE-1.5?"r":""});}
- if(pos==="RB"){F.push({t:`Carry share ${s.cshE!=null?pc(s.cshE)+"→":""}${pc(s.cshL)}`,c:s.dCsh>=0.06?"g":s.dCsh<=-0.06?"r":""});F.push({t:`${r1(s.opL)} touches/g L3${s.opE!=null?` (was ${r1(s.opE)})`:''}`,c:s.volR>=1.12?"g":s.volR<=0.88?"r":""});}
- if(pos==="QB")F.push({t:`${r1(s.opL)} dropbacks+runs/g L3${s.opE!=null?` (was ${r1(s.opE)})`:''}`,c:s.volR>=1.1?"g":s.volR<=0.9?"r":""});
- if(s.snpL!=null&&pos!=="QB")F.push({t:`Snaps ${s.snpE!=null?pc(s.snpE)+"→":""}${pc(s.snpL)}`,c:s.dSnp>=0.08?"g":s.dSnp<=-0.08?"r":""});
- if(s.rzL!=null&&(s.rzL>=1||s.rzE>=1))F.push({t:`RZ opps ${s.rzE!=null?r1(s.rzE)+"→":""}${r1(s.rzL)}/g`,c:s.rzE!=null&&s.rzL>s.rzE+0.6?"g":s.rzE!=null&&s.rzL<s.rzE-0.6?"r":""});
- const fc=IW.fc[p.id];if(fc&&fc.v){const tp=fc.t/fc.v;F.push({t:`Market 30d ${sgn(fc.t)} (${tp>=0?"+":""}${Math.round(tp*100)}%)`,c:tp>=0.05?"g":tp<=-0.05?"r":""});}
- if(p.age)F.push({t:`Age ${p.age}${p.age>=CLIFF[pos]?" · past "+pos+" cliff":""}`,c:p.age>=CLIFF[pos]?"r":p.age<=24?"g":""});
- const sc=iSched(p,4);if(sc.cells.length)F.push({t:`Next 4: ${sc.easy} soft · ${sc.hard} tough`,c:sc.easy>=3?"g":sc.hard>=3?"r":""});
- return F;}
-function iVerdict(p){
- if(!IW.ready||!POS4.includes(p.pos))return null;
- if(IW.vcache[p.id])return IW.vcache[p.id];
- const s=iSum(p.id),pos=p.pos,age=p.age||26,fc=IW.fc[p.id],trp=fc&&fc.v?fc.t/fc.v:0;
- const sc=iSched(p,4),ctx=iCtx(p,s),F=iFacts(p,s);
- const unt=CFG.untouchable.map(norm).includes(norm(p.name));
- const R=(act,why,timing)=>{const v={act,why,timing:timing||"",facts:F,ctx,s,sc,vol:s?volScore(s):null,opp:s?oppScore(p,s):null,...ACT[act]};IW.vcache[p.id]=v;return v;};
- const firstNm=first(p.name);
- if(!s||s.games<2){
-  if(isLong(p.inj)&&p.blend>=2500)return R(age<=26?"STASH":"HOLD",`${esc(p.inj)}${S.players[p.id]&&S.players[p.id].injury_body_part?" ("+esc(S.players[p.id].injury_body_part)+")":""} — no 2026 usage to sell on. ${age<=26?"Value rebounds when he's back; don't dump at the bottom.":"Can't move him for value while hurt — hold and re-list once active."}`);
-  if(p.blend<1200)return R("CUT",age>=26?`${s?s.games:0} games with snaps in 2026 — no role, no market (${fmt(p.blend)}). Cut for a waiver add unless he has a firm return date.`:`Hasn't earned a role yet (${s?s.games:0} games with snaps). Roster spot is worth more than he is.`);
-  return R(unt?"CORE":"HOLD",`Not enough 2026 snaps to read a trend (${s?s.games:0} games). Valued on talent/market (${fmt(p.blend)}).`);}
- const rL=rkL3(p.id,pos)||99,rS=rkSzn(p.id,pos)||99;
- const vol=volScore(s);
- const hot=rL<=HOT[pos]&&s.l3>=s.ppg*1.05, peak=rL<=PEAK[pos];
- const old=age>=CLIFF[pos];
- const shDrop=s.dSh!=null&&s.dSh<=-0.05&&(pos==="WR"||pos==="TE"), cshDrop=s.dCsh!=null&&s.dCsh<=-0.10&&pos==="RB", snDrop=s.dSnp!=null&&s.dSnp<=-0.12;
- const falling=shDrop||cshDrop||snDrop||(s.opE!=null&&vol<=3.5);
- const tdLuck=s.l3>s.ppg*1.2&&s.volR<1.05&&s.opE!=null;
- const rising=(s.opE!=null&&vol>=6.5)||(s.dSh!=null&&s.dSh>=0.04&&pos!=="RB")||(s.dSnp!=null&&s.dSnp>=0.10)||(s.dCsh!=null&&s.dCsh>=0.10);
- const lagging=rising&&s.l3<=s.ppg*1.03;
- const young=age<=24;
- const rival=ctx.find(c=>c.rival), vac=ctx.find(c=>c.vac);
- const dropTxt=shDrop?`Target share fell ${pc(s.shE)} → ${pc(s.shL)} over the last 3`:cshDrop?`Carry share fell ${pc(s.cshE)} → ${pc(s.cshL)} over the last 3`:snDrop?`Snap rate fell ${pc(s.snpE)} → ${pc(s.snpL)}`:`Volume down to ${r1(s.opL)} opportunities/g from ${r1(s.opE)}`;
- const softLead=sc.leadEasy>=2?` Next ${sc.leadEasy} matchups are soft (${sc.cells.slice(0,sc.leadEasy).map(c=>c.opp).join(", ")}) — let him post one more big line, then sell${IW.deadline?` before the Week ${IW.deadline} deadline`:""}.`:sc.hard>=2?` Tough slate ahead (${sc.cells.filter(c=>c.q==="hard").map(c=>c.opp).join(", ")}) — his number only drops from here, sell now.`:"";
- const dl=IW.deadline&&S.week<=IW.deadline?` Deadline: Week ${IW.deadline}.`:"";
- // 1. cornerstones: always keep, but flag erosion
- if(unt)return R("CORE",falling?`Cornerstone — but watch it: ${dropTxt.toLowerCase()}. Not a sell, but don't add more exposure.`:`Cornerstone. ${pos}${rL} over the last 3 (${r1(s.l3)} ppg)${vol>=6?`, usage climbing (${r1(s.opL)} opp/g)`:""}. Build around him.`);
- // 2. injured
- if(isLong(p.inj)&&p.blend<2500)return R(age<=25&&p.blend>=1200?"STASH":"HOLD",`${esc(p.inj)} — no trade market for him while he's hurt (${fmt(p.blend)}). ${age<=25?"Young enough to stash.":"Hold the spot only if your IR slot is free."}`);
- if(isLong(p.inj)&&p.blend>=2500)return R(age<=26?"STASH":"HOLD",`${esc(p.inj)} right now — selling injured is selling at the bottom. Was ${pos}${rS} on the season (${r1(s.ppg)} ppg) before this.${age>26?" Re-list the week he's active.":""}`);
- // 3a. borrowed role: production inherited from an injured teammate who will reclaim it
- const vacP=vac?P(vac.vac.id):null,borrowed=vacP&&vacP.blend>=3000&&(vacP.age||26)<CLIFF[vacP.pos];
- if((hot||peak)&&borrowed&&p.blend>=1500)return R("SELL HIGH",`His spike is borrowed: ${esc(vacP.name)} (${esc(vacP.inj)}) vacated ~${r1(iSum(vacP.id)&&iSum(vacP.id).opL)} ${pos==="RB"?"touches":"targets"}/g and is a ${fmt(vacP.blend)}-value starter who takes it back. ${pos}${rL} over the last 3 (${r1(s.l3)} ppg${s.opE!=null?`, ${r1(s.opE)}→${r1(s.opL)} opp/g`:""}) — sell while the role is his.`,(softLead||"Sell before the starter's return date firms up.")+dl);
- // 3b. volume-backed breakout on a young player → keep
- if((hot||peak)&&rising&&age<=26&&!tdLuck&&!rival&&!old)return R(p.blend>=5000?"CORE":"HOLD ↑",`Breakout is volume-backed: ${pos}${rL} over the last 3 (${r1(s.l3)} ppg) with ${s.dSh!=null&&s.dSh>=0.03?`target share ${pc(s.shE)}→${pc(s.shL)}`:s.dCsh!=null&&s.dCsh>=0.06?`carry share ${pc(s.cshE)}→${pc(s.cshL)}`:`${r1(s.opE)}→${r1(s.opL)} opp/g`}. Age ${age} — this is a new baseline, not a fluke. Hold${trp>=0.08?` even with the +${Math.round(trp*100)}% market bump — selling now just sells the ascent`:""}.`);
- // 3. sell high: peak production meets age / role erosion / TD luck / market spike
- if((hot||peak)&&(old||falling||tdLuck||(trp>=0.08&&!rising)||rival)&&p.blend>=1500){
-  const why=old?`Producing like a ${pos}${rL} right now (${r1(s.l3)} ppg L3) at age ${age} — past the ${pos} cliff. This is peak value; it won't be higher in the offseason.`
-   :tdLuck?`${r1(s.l3)} ppg L3 (${pos}${rL}) but volume is flat (${r1(s.opL)} vs ${r1(s.opE)} opp/g) — TD-fueled spike, regression is coming. Sell the box score.`
-   :rival?`Hot (${pos}${rL} L3) but ${esc(rival.t)}. Sell before the split shows up in the box score.`
-   :falling?`Points still strong (${pos}${rL} L3) but ${dropTxt.toLowerCase()} — sell before it's obvious.`
-   :`${pos}${rL} over the last 3 (${r1(s.l3)} ppg vs ${r1(s.ppg)} season) on flat usage (${r1(s.opL)} opp/g${s.shL!=null&&pos!=="RB"&&pos!=="QB"?`, ${pc(s.shL)} share`:""}), and the market already jumped ${Math.round(trp*100)}% in 30 days. The price is ahead of the role — cash the hype at age ${age}.`;
-  return R("SELL HIGH",why,(softLead||"Sell window is now — peak value.")+dl);}
- // 4. sell: role eroding while name value is still intact
- if(falling&&p.blend>=6500&&!old)return R("HOLD",`Elite asset in a usage dip: ${dropTxt.toLowerCase()}. Too valuable to sell on 3 weeks — but no reason to add more exposure until the role rebounds.`);
- const mineNeed=me().players.includes(p.id)&&(IW.needs||[]).includes(pos);
- if(falling&&mineNeed&&!old&&p.blend>=2000)return R("HOLD",`${dropTxt}. Normally a sell — but ${pos} is your thinnest spot. Only move him in a ${pos}-for-${pos} swap that upgrades the role.`);
- if(falling&&p.blend>=2000&&!(young&&p.blend>=5000))return R("SELL",`${dropTxt}${rival?` — ${esc(rival.t)}`:""}. Value (${fmt(p.blend)}) hasn't caught up to the usage yet — sell before it's obvious.`,(softLead||"")+dl);
- if(falling&&young&&p.blend>=5000)return R("HOLD",`Young cornerstone in a usage dip: ${dropTxt.toLowerCase()}. Don't sell a 24-and-under talent on 3 weeks — but this is the one to watch.`);
- // 5. rising usage, points haven't followed (or back from injury) → don't sell, buy more
- const real=(s.opL||0)>=(pos==="QB"?25:4)&&(pos==="QB"||(s.snpL||0)>=0.4)&&rL<={QB:24,RB:48,WR:60,TE:24}[pos];
- if(real&&(lagging||s.returning||(vac&&!old)))return R("HOLD ↑",s.returning?`Back from a ${s.missed}-game absence and already at ${r1(s.opL)} opp/g. Managers remember the missed weeks — his value is lagging his role.`
-   :vac?`${esc(vac.t)}. ${vol>=6?`Usage already up to ${r1(s.opL)}/g.`:"Expect his volume to jump."} Hold; points follow volume.`
-   :`Usage up (${s.opE!=null?r1(s.opE)+" → ":""}${r1(s.opL)} opp/g${s.dSh!=null&&s.dSh>=0.03?`, share ${pc(s.shE)}→${pc(s.shL)}`:""}) but points haven't caught up (${r1(s.l3)} vs ${r1(s.ppg)} ppg). Positive regression coming — don't sell.`);
- // 6. trending well + young → hold
- if(vol>=5&&s.l3>=s.ppg*0.95&&young&&(p.blend>=2500||rL<={QB:16,RB:30,WR:40,TE:14}[pos]))return R(p.blend>=5000?"CORE":"HOLD",`Age ${age}, ${role(p,s).toLowerCase()} with stable-to-rising usage (vol ${vol}/10). ${pos}${rL} over the last 3. Ascending asset — hold.`);
- // 7. aging, no spike to sell into → sell on name value
- if(old&&p.blend>=3000)return R("SELL",`${mineNeed?`(${pos} is a need — swap him for a younger ${pos}, don't just cash out.) `:""}Age ${age}, ${pos}${rL} over the last 3 (${r1(s.l3)} ppg) — not producing enough to justify ${fmt(p.blend)} in dynasty value. Sell on the name before the offseason age discount.`,(softLead||"")+dl);
- // 8. dead roster spot
- if(p.blend<1200&&(s.snpL==null||s.snpL<0.35)&&rL>36)return R("CUT",`${pc(s.snpL)} snaps, ${pos}${rL} recently. No path to a role — flip as a throw-in or cut for a waiver add.`);
- return R("HOLD",`${role(p,s)} — ${pos}${rL} L3, ${pos}${rS} season, usage ${vol>=6?"rising":vol<=4?"softening":"steady"} (vol ${vol}/10, opportunity ${oppScore(p,s)}/10). Fair value either way; no edge in moving him.`);
-}
-window.iVerdict=iVerdict;
-
-/* ---------- league-wide buy targets, sell suitors, two-sided packages ---------- */
-function ownerRid(id){const r=S.rosters.find(r=>r.players.includes(id));return r?r.rid:null;}
-function needPos(){return needsList().filter(n=>n.label==="Need").map(n=>n.pos);}
-function posStrengthRank(r,pos){const arr=[...S.rosters].sort((a,b)=>(b.bypos[pos]||0)-(a.bypos[pos]||0));return arr.findIndex(x=>x.rid===r.rid)+1;}
-function iBuyTargets(){
- const needs=needPos(),out=[];
- S.rosters.filter(r=>r.rid!==CFG.MYRID).forEach(r=>r.players.forEach(id=>{const p=P(id);if(!POS4.includes(p.pos)||p.blend<1200||p.blend>9500||isLong(p.inj))return;
-  const s=iSum(id);if(!s||s.games<3)return;const age=p.age||26,fc=IW.fc[id],trp=fc&&fc.v?fc.t/fc.v:0;
-  const vol=volScore(s),opp=oppScore(p,s);let sc=0;const why=[];
-  if(s.opE!=null&&vol>5){sc+=(vol-5)*1.1;}
-  if(s.dSh!=null&&s.dSh>=0.04&&p.pos!=="RB"){sc+=3;why.push(`target share ${pc(s.shE)}→${pc(s.shL)}`);}
-  if(s.dCsh!=null&&s.dCsh>=0.10&&p.pos==="RB"){sc+=3;why.push(`carry share ${pc(s.cshE)}→${pc(s.cshL)}`);}
-  if(s.dSnp!=null&&s.dSnp>=0.10){sc+=2;why.push(`snaps ${pc(s.snpE)}→${pc(s.snpL)}`);}
-  if(s.opE!=null&&s.volR>=1.15&&!why.length)why.push(`${r1(s.opE)}→${r1(s.opL)} opportunities/g`);
-  if(s.opE!=null&&s.volR>=1.1&&s.l3<=s.ppg*1.03){sc+=2;why.push(`points lagging the volume (${r1(s.l3)} ppg L3)`);}
-  const vac=iVacated(p);if(vac){sc+=2.5;why.push(vac.txt.split(" — ")[0].toLowerCase());}
-  if(trp<=0.02){sc+=trp<0?2.5:1.5;}
-  if(s.missed>0&&!isLong(p.inj)){sc+=1;why.push(`missed ${s.missed} of the last 5 — injury discount on price`);}
-  const rl=rkL3(id,p.pos)||99,line={QB:20,RB:36,WR:40,TE:16}[p.pos];if(rl<=line)sc+=1.5;else sc-=2.5;
-  sc+=clamp(p.blend/3000,0,2);
-  if(needs.includes(p.pos))sc+=3;
-  if(age<=25)sc+=1.5;if(age>=CLIFF[p.pos])sc-=3;
-  if(opp>=6.5)sc+=1;
-  if(r&&teamMode(r)==="seller"&&age>=26)sc+=1;
-  const schd=iSched(p,4);if(schd.easy>=3)sc+=0.5;
-  if(sc<4.5||!why.length)return;
-  out.push({p,s,sc,why,trp,vol,opp,owner:r,need:needs.includes(p.pos),sched:schd});
- }));
- return out.sort((a,b)=>b.sc-a.sc);}
-function mySellables(){return me().players.map(P).map(p=>({p,v:iVerdict(p)})).filter(x=>x.v&&["SELL HIGH","SELL","CUT"].includes(x.v.act)&&x.p.blend>=800);}
-function offerFor(target){
- const sells=mySellables();const pool=sells.filter(x=>x.v.act!=="CUT"||x.p.blend>=1300).map(x=>assetItem(x.p));
- myPicks().forEach(pk=>pool.push(pickItem(pk.season,pk.round,pk.orig)));
- const cs=combos(pool,target.blend*0.92,target.blend*1.15,3).map(items=>({items,total:items.reduce((s,i)=>s+i.v,0)}))
-  .sort((a,b)=>(Math.abs(a.total-target.blend)+a.items.length*350)-(Math.abs(b.total-target.blend)+b.items.length*350));
- if(cs.length)return {...cs[0],fromSells:true};
- const alt=buyIdeas(target);return alt&&alt.length?{...alt[0],fromSells:false}:null;}
-function suitors(p){const out=[];S.rosters.filter(r=>r.rid!==CFG.MYRID).forEach(r=>{const rk=posStrengthRank(r,p.pos),mode=teamMode(r),n=S.rosters.length;
-  if(rk<=Math.ceil(n/2))return;if(mode==="seller"&&(p.age||26)>=27)return;
-  out.push({r,rk,mode,sc:rk+(mode==="buyer"?3:0)});});return out.sort((a,b)=>b.sc-a.sc).slice(0,3);}
-function iPackages(){
- const sells=mySellables().filter(x=>x.v.act!=="CUT").sort((a,b)=>ACT[a.v.act].ord-ACT[b.v.act].ord||b.p.blend-a.p.blend).slice(0,6);
- const buys=iBuyTargets().slice(0,24);const out=[],usedG=new Set(),usedS=new Set();const n=S.rosters.length;
- const cand=[];
- sells.forEach(sx=>buys.forEach(bx=>{if(bx.p.pos===sx.p.pos&&!bx.need)return;if((IW.needs||[]).includes(sx.p.pos)&&bx.p.pos!==sx.p.pos)return;const r=bx.owner;const rk=posStrengthRank(r,sx.p.pos);
-  const fit=rk>Math.ceil(n/2),mode=teamMode(r);if(!fit)return;if(mode==="seller"&&(sx.p.age||26)>=27)return;
-  const gap=sx.p.blend-bx.p.blend,rel=gap/Math.max(sx.p.blend,bx.p.blend);if(rel<-0.4||rel>0.35)return;
-  let add=null;if(rel<-0.08){const need=-gap;add=myPicks().map(pk=>pickItem(pk.season,pk.round,pk.orig)).filter(x=>x.v>=need*0.6).sort((a,b)=>Math.abs(a.v-need)-Math.abs(b.v-need))[0]||null;if(!add&&rel<-0.15)return;}
-  const score=bx.sc+(ACT[sx.v.act].ord===0?4:2)+(mode==="buyer"?2:0)+(rk-n/2)-Math.abs(rel)*8;
-  cand.push({give:sx,get:bx,add,rel,rk,mode,score});}));
- cand.sort((a,b)=>b.score-a.score).forEach(c=>{if(out.length>=6||usedG.has(c.give.p.id)||usedS.has(c.get.p.id))return;usedG.add(c.give.p.id);usedS.add(c.get.p.id);out.push(c);});
- return out;}
-
-/* ---------- live alerts ---------- */
-function bodyPart(id){const q=S.players[id]||{};return q.injury_body_part?` (${esc(q.injury_body_part)})`:"";}
-function iAlerts(){
- const A={mine:[],opp:[],league:[],waiver:[],trending:[]};const m=me();
- m.players.forEach(id=>{const p=P(id);if(!isInj(p.inj))return;const starter=m.starters.includes(id);const s=iSum(id);
-  const alt=m.players.filter(x=>x!==id&&!m.starters.includes(x)).map(P).filter(q=>!isInj(q.inj)&&(q.pos===p.pos||(p.pos!=="QB"&&["RB","WR","TE"].includes(q.pos)))).map(q=>({q,s:iSum(q.id)})).sort((a,b)=>((b.s&&b.s.l3)||0)-((a.s&&a.s.l3)||0))[0];
-  A.mine.push({p,starter,s,alt,sev:/^(ir|out|pup|sus)/i.test(p.inj)?3:/^doubt/i.test(p.inj)?2:1});});
- A.mine.sort((a,b)=>(b.starter-a.starter)||(b.sev-a.sev));
- let mu=null;try{mu=myMatchup();}catch(e){}
- if(mu&&mu.b){const R=S.rById[mu.b.rid];if(R){(R.starters||[]).forEach(id=>{const p=P(id);if(isInj(p.inj))A.opp.push({p,s:iSum(id),team:R.team});});A.oppTeam=R.team;}}
- // league: injured high-share players → next man up
- const seen=new Set();
- for(const id in S.players){const q=S.players[id];if(!q.team||!POS4.includes(q.position)||q.position==="QB"||!isLong(q.injury_status))continue;
-  const s=iSum(id);if(!s)continue;const big=q.position==="RB"?(s.cshL||0)>=0.4:(s.shL||0)>=0.16;if(!big)continue;
-  const p=P(id);const grp=grpOf(q.position);
-  const next=teammates(p,grp).map(t=>({id:t,q:S.players[t],s:iSum(t)})).filter(x=>x.s&&!isInj(x.q.injury_status)&&x.q.position===q.position).sort((a,b)=>(q.position==="RB"?(b.s.cshL||0)-(a.s.cshL||0):(b.s.shL||0)-(a.s.shL||0))||((b.s.snpL||0)-(a.s.snpL||0))).slice(0,2);
-  if(!next.length)continue;const k=q.team+q.position;if(seen.has(k))continue;seen.add(k);
-  A.league.push({p,s,next:next.map(x=>({p:P(x.id),s:x.s,own:ownerRid(x.id)}))});}
- A.league.sort((a,b)=>(b.s.opL||0)-(a.s.opL||0));
- // waiver usage spikes
- const rostered=new Set();S.rosters.forEach(r=>r.players.forEach(id=>rostered.add(id)));
- Object.keys(IW.pl).forEach(id=>{if(rostered.has(id))return;const q=S.players[id];if(!q||!q.team||!POS4.includes(q.position)||isLong(q.injury_status))return;const s=iSum(id);if(!s||s.games<2)return;
-  const hit=(s.snpL||0)>=0.6||(q.position!=="RB"&&(s.shL||0)>=0.17)||(q.position==="RB"&&(s.cshL||0)>=0.42)||(q.position==="QB"&&(rkL3(id,"QB")||99)<=16);
-  if(hit)A.waiver.push({p:P(id),s});});
- A.waiver.sort((a,b)=>(b.s.l3||0)-(a.s.l3||0));A.waiver=A.waiver.slice(0,10);
- A.trending=(IW.trending||[]).filter(t=>S.players[t.player_id]&&POS4.includes(S.players[t.player_id].position)).map(t=>({p:P(t.player_id),n:t.count,own:ownerRid(t.player_id),s:iSum(t.player_id)})).slice(0,12);
- return A;}
-
-/* ---------- decisions (Done / Snooze, per device) ---------- */
-const DK="iq-dec-"+CFG.LID;
-function decGet(){try{return JSON.parse(localStorage.getItem(DK)||"{}");}catch(e){return {};}}
-function decSet(k,v){try{const d=decGet();if(v)d[k]={s:v,at:Date.now()};else delete d[k];localStorage.setItem(DK,JSON.stringify(d));}catch(e){}paint();}
-function decState(k){const d=decGet()[k];if(!d)return null;if(d.s==="snooze"&&Date.now()-d.at>3*864e5)return null;return d.s;}
-window.iqDec=decSet;
-
-/* ---------- rendering helpers ---------- */
-function pill(v){return `<span class="iq-pill ${v.cls}">${esc(v.act)}</span>`;}
-function facts(F){return F&&F.length?`<div class="iq-facts">${F.map(f=>`<span class="iq-fact ${f.c||""}">${esc(f.t)}</span>`).join("")}</div>`:"";}
-function ctxPills(C){return C&&C.length?`<div class="iq-facts">${C.map(c=>`<span class="iq-fact ${c.c||""}">🏟 ${esc(c.t)}</span>`).join("")}</div>`:"";}
-function strip(p,s){if(!s)return"";const live=liveLine(p);return `<div class="iq-strip">${s.strip.map(x=>x.bye?`<div class="iq-wk"><span>W${x.w}</span><b class="dim">BYE</b><span>&nbsp;</span></div>`:x.dnp?`<div class="iq-wk"><span>W${x.w}</span><b style="color:var(--red)">DNP</b><span>&nbsp;</span></div>`:`<div class="iq-wk"><span>W${x.w}</span><b style="color:${x.pts>=s.ppg*1.15?"var(--green)":x.pts<=s.ppg*0.75?"var(--red)":"var(--fg)"}">${r1(x.pts)}</b><span>${p.pos==="QB"?"":p.pos==="RB"?`${x.ca}c ${x.tg}t`:`${x.tg} tgt`}${x.snp!=null&&p.pos!=="QB"?` · ${pc(x.snp)}`:""}</span></div>`).join("")}</div>${live}`;}
-function liveLine(p){const sw=S.statsByWeek&&S.statsByWeek[S.week];const s=sw&&sw[p.id];if(!s||!(s.off_snp||s.rec_tgt||s.rush_att||s.pass_att))return"";
- return `<div class="iq-hdx" style="margin-top:6px"><span class="chip live" style="font-size:9.5px;padding:1px 6px"><i></i>W${S.week}</span> <b style="color:var(--fg)">${r1(dnPts(s))} pts</b> so far · ${s.rec_tgt||0} tgt · ${s.rush_att||0} car${s.off_snp?` · ${s.off_snp} snaps`:""}</div>`;}
-function useGrid(p,s){if(!s)return"";const cell=(h,e,l,fm,good)=>{const d=e!=null&&l!=null?l-e:null;const c=d==null?"var(--fg)":(good?d>0:d<0)&&Math.abs(d)>(fm===pc?0.025:0.6)?"var(--green)":(good?d<0:d>0)&&Math.abs(d)>(fm===pc?0.025:0.6)?"var(--red)":"var(--fg)";
-  return `<div class="iq-u"><h5>${h}</h5><div style="color:${c}">${e!=null?fm(e)+" → ":""}${fm(l)}</div></div>`;};
- const n=x=>x==null?"—":r1(x);let h=`<div class="iq-use">`;
- if(p.pos==="QB")h+=cell("Att+runs/g",s.opE,s.opL,n,true)+cell("RZ opps/g",s.rzE,s.rzL,n,true)+cell("PPG",s.ptsE,s.ptsL,n,true);
- else{if(p.pos!=="RB")h+=cell("Tgt share",s.shE,s.shL,pc,true)+cell("Tgt/g",s.tgE,s.tgL,n,true);else h+=cell("Carry share",s.cshE,s.cshL,pc,true)+cell("Car/g",s.caE,s.caL,n,true)+cell("Tgt/g",s.tgE,s.tgL,n,true);
-  h+=cell("Snap %",s.snpE,s.snpL,pc,true)+cell("RZ opps/g",s.rzE,s.rzL,n,true);}
- return h+`</div><div class="dim" style="font-size:10.5px;margin-top:3px">${s.shE!=null||s.opE!=null?"Weeks 1–"+(s.g[s.g.length-4]?s.g[s.g.length-4].w:"")+" → last 3 games":"Season to date (≤4 games — no split yet)"}</div>`;}
-function valLine(p){const fc=IW.fc[p.id];const t=fc&&fc.v?`<span style="color:${fc.t>0?"var(--green)":fc.t<0?"var(--red)":"var(--muted)"}">${fc.t>0?"▲":fc.t<0?"▼":"■"} ${fmt(Math.abs(fc.t))} 30d</span>`:"";return `<span class="val">${fmt(p.blend)}</span> ${t}`;}
-function ownerName(rid){return rid==null?"Free agent":(S.rById[rid]||{}).team||"?";}
-function ownerChip(rid){return rid==null?`<span class="iq-pill iq-g">Free agent</span>`:rid===CFG.MYRID?`<span class="iq-pill iq-b">Yours</span>`:`<span class="iq-pill iq-n">${esc(ownerName(rid))}</span>`;}
-function nmLink(p){return `<span class="plink" data-pid="${p.id}">${esc(p.name)}</span>`;}
-function loadingCard(){return `<div class="help">🧠 Crunching ${S.week-1} weeks of usage data (targets, carries, snaps, red zone, team context, schedule)…</div>`;}
-function intelHeader(title,eyebrow,lead){const dl=IW.deadline?(S.week<=IW.deadline?`<span class="iq-pill iq-y">Trade deadline W${IW.deadline} · ${IW.deadline-S.week+1} wk${IW.deadline-S.week?"s":""} left</span>`:`<span class="iq-pill iq-n">Deadline passed (W${IW.deadline})</span>`):"";
- return `<div class="eyebrow">${eyebrow}</div><h1 class="sectitle">${title}</h1><div class="lead">${lead}</div><div class="row" style="gap:6px;margin:-6px 0 12px">${dl}<span class="iq-pill iq-n">Stats thru W${IW.ws[IW.ws.length-1]||0}</span>${IW.liveAt?`<span class="iq-pill iq-n">Live W${S.week} · ${IW.liveAt}</span>`:""}</div>`;}
-
-/* ---------- player intel card ---------- */
-function intelCard(p,opts){opts=opts||{};const v=iVerdict(p);const s=v?v.s:null;const ar=trendArrow(s);const k="v:"+p.id+":"+(v?v.act:"");const ds=decState(k);
- return `<div class="iq-card${ds==="done"?" iq-done":""}" style="border-left-color:${v?v.clr:"var(--line)"}">
-  <div class="iq-hd">${posBadge(p.pos)}<span class="iq-nm">${nmLink(p)}</span>${injTag(p.inj)}${v?pill(v):""}<span class="iq-arrow" style="color:${ar.c}" title="Last 3 vs season PPG">${ar.a}</span>${opts.owner?ownerChip(ownerRid(p.id)):""}</div>
-  <div class="meta" style="margin-top:3px;font-size:12px;color:var(--muted);display:flex;gap:7px;flex-wrap:wrap;align-items:center">${teamBadge(p.tm)}${p.age?`<span>Age ${p.age}</span>`:""}${s?`<span>${esc(role(p,s))}</span>`:""}${v&&v.vol!=null?`<span>Vol <b style="color:var(--fg)">${v.vol}</b>/10 · Opp <b style="color:var(--fg)">${v.opp}</b>/10</span>`:""}<span>${valLine(p)}</span></div>
-  ${v?`<div class="iq-why">${v.why}</div>`:""}
-  ${strip(p,s)}${opts.compact?"":useGrid(p,s)}
-  ${v?facts(v.facts):""}${v?ctxPills(v.ctx):""}
-  ${opts.compact?"":sosStrip(p)}
-  ${v&&v.timing?`<div class="iq-timing">⏱ <b>Timing:</b> ${v.timing}</div>`:""}
-  ${opts.noBtns?"":`<div class="iq-btns"><button class="iq-btn pri" onclick="openPlayer('${p.id}')">💱 Trade packages</button>${opts.decide?`<button class="iq-btn" onclick="iqDec('${k}',${ds==="done"?"null":"'done'"})">${ds==="done"?"↺ Undo":"✓ Done"}</button><button class="iq-btn" onclick="iqDec('${k}','snooze')">Snooze 3d</button>`:""}</div>`}
- </div>`;}
-
-/* ---------- TAB: Player Intel (every roster player) ---------- */
-let IF={pos:"ALL",sort:"verdict"};window.IF=IF;
-function rIntel(){
- let h=intelHeader("Player Intel","🧠 War Room Intel · "+esc(me().team),"Every player on your roster: last-4-week box scores, usage trend (targets · carries · snap % · red zone, early season → last 3), team context, next-4 schedule and a verdict with the numbers behind it.");
- if(!IW.ready)return h+(IW.err?`<div class="help">Intel failed to load: ${esc(IW.err)}</div>`:loadingCard());
- h+=`<div class="iq-filt">${["ALL","QB","RB","WR","TE"].map(x=>`<button class="btn${IF.pos===x?" active":""}" onclick="IF.pos='${x}';paint()">${x}</button>`).join("")}<span style="flex:1"></span>${[["verdict","Verdict"],["trend","Hottest"],["value","Value"]].map(([k,l])=>`<button class="btn${IF.sort===k?" active":""}" onclick="IF.sort='${k}';paint()">${l}</button>`).join("")}</div>`;
- let list=me().players.map(P).filter(p=>POS4.includes(p.pos)&&(IF.pos==="ALL"||p.pos===IF.pos));
- const v=p=>iVerdict(p)||{ord:9};
- if(IF.sort==="verdict")list.sort((a,b)=>v(a).ord-v(b).ord||b.blend-a.blend);
- else if(IF.sort==="trend")list.sort((a,b)=>{const sa=iSum(a.id),sb=iSum(b.id);return ((sb&&sb.ppg?sb.l3/sb.ppg:0)-(sa&&sa.ppg?sa.l3/sa.ppg:0));});
- else list.sort((a,b)=>b.blend-a.blend);
- list.forEach(p=>h+=intelCard(p));
- return h;}
-
-/* ---------- TAB: Buy / Sell / Hold board ---------- */
-function rVerdicts(){
- let h=intelHeader("Buy · Sell · Hold","🧠 Decision Board","No age-cliff shortcuts: each call weighs last-3 usage vs early season (volume score), role + team offense (opportunity score), 30-day market movement and the next 4 matchups. Mark decisions done as you act.");
- if(!IW.ready)return h+loadingCard();
- const mine=me().players.map(P).filter(p=>POS4.includes(p.pos)).map(p=>({p,v:iVerdict(p)})).filter(x=>x.v);
- const cnt=a=>mine.filter(x=>a.includes(x.v.act)).length;
- h+=`<div class="iq-kpis"><div class="card"><h3>Sell now</h3><div class="stat" style="color:var(--red)">${cnt(["SELL HIGH","SELL"])}</div></div><div class="card"><h3>Hold ↑ / rising</h3><div class="stat" style="color:var(--green)">${cnt(["HOLD ↑"])}</div></div><div class="card"><h3>Core / hold</h3><div class="stat" style="color:var(--blue)">${cnt(["CORE","HOLD"])}</div></div><div class="card"><h3>Stash / cut</h3><div class="stat" style="color:var(--yellow)">${cnt(["STASH","CUT"])}</div></div></div>`;
- const groups=[["SELL HIGH","Peak value — cash out","var(--red)"],["SELL","Role eroding — sell before it's obvious","var(--red)"],["HOLD ↑","Usage rising — points will follow, don't sell","var(--green)"],["CORE","Build around","var(--blue)"],["HOLD","No edge in moving","var(--yellow)"],["STASH","Injured — don't sell at the bottom","var(--yellow)"],["CUT","Dead roster spots","var(--muted)"]];
- groups.forEach(([a,sub,clr])=>{const L=mine.filter(x=>x.v.act===a).sort((x,y)=>y.p.blend-x.p.blend).filter(x=>decState("v:"+x.p.id+":"+a)!=="snooze");if(!L.length)return;
-  h+=`<div class="iq-sec" style="color:${clr}">${a} <span class="ct">${sub} · ${L.length}</span></div>`;L.forEach(x=>h+=intelCard(x.p,{decide:true,compact:a==="HOLD"||a==="CORE"}));});
- return h;}
-
-/* ---------- TAB: Trade Plan ---------- */
-function pieces(items){return `<div class="pieces" style="display:flex;gap:5px;flex-wrap:wrap">${items.map(pieceChip).join("")}</div>`;}
-function rTradePlan(){
- let h=intelHeader("Trade Plan","🧠 Targets · Timing · Packages","Specific players on specific rosters, why the window is open now, and what to offer — built from the players the engine says to sell first.");
- if(!IW.ready)return h+loadingCard();
- const needs=needPos();
- h+=`<div class="help"><b>Your needs:</b> ${needs.length?needs.map(n=>`<span class="iq-pill iq-r">${n}</span>`).join(" "):"none critical — shop for value and youth"} · <b>Sell first:</b> ${mySellables().filter(x=>x.v.act!=="CUT").map(x=>esc(x.p.name)).slice(0,5).join(", ")||"nothing urgent"}</div>`;
- // packages
- const pk=iPackages();
- h+=`<div class="iq-sec" style="color:var(--blue)">🤝 Trade packages that work for both sides <span class="ct">sell-side asset → team that needs it, for a rising piece</span></div>`;
- if(!pk.length)h+=`<div class="dim" style="margin-bottom:10px">No clean two-sided swaps right now — your sell candidates don't line up with a needy team's buy-low pieces. Use the target list below with picks.</div>`;
- pk.forEach(c=>{const g=c.give.p,t=c.get.p,give=[assetItem(g)].concat(c.add?[c.add]:[]);const gv=give.reduce((s,i)=>s+i.v,0);
-  const usW=`${c.give.v.act==="SELL HIGH"?"Sell-high":"Selling a fading role"}: ${esc(g.name)} — ${c.give.v.facts.slice(0,2).map(f=>esc(f.t)).join(", ")}. You get ${esc(t.name)}: ${c.get.why.slice(0,2).join(", ")}.`;
-  const themW=`${esc(c.get.owner.team)} is ${c.mode==="buyer"?"contending ("+c.get.owner.rec.w+"-"+c.get.owner.rec.l+")":c.get.owner.rec.w+"-"+c.get.owner.rec.l} and ranks ${ord(c.rk)} of ${S.rosters.length} in ${g.pos} value — ${esc(first(g.name))}'s ${r1(c.give.v.s?c.give.v.s.l3:null)||"—"} ppg plugs straight into their lineup. On paper they win the value (${fmt(gv)} vs ${fmt(t.blend)}).`;
-  h+=`<div class="iq-card" style="border-left-color:var(--blue)"><div class="iq-hd"><span class="iq-nm">Offer ${nmLink(g)}${c.add?" + "+esc(c.add.label):""} for ${nmLink(t)}</span></div>
-   <div class="iq-swap"><div class="iq-side"><h5>You give · ${fmt(gv)}</h5>${pieces(give)}</div><div class="iq-x big" style="color:var(--blue)">⇄</div><div class="iq-side"><h5>You get from ${esc(c.get.owner.team)} · ${fmt(t.blend)}</h5>${pieces([assetItem(t)])}</div></div>
-   <div class="reason" style="margin-top:8px"><b style="color:var(--green)">Why it works for you:</b> ${usW}</div>
-   <div class="reason"><b style="color:var(--blue)">Why they say yes:</b> ${themW}</div>
-   <div class="iq-btns"><button class="iq-btn pri" onclick="prefillTrade(${c.get.owner.rid},'${t.id}','${give.map(i=>i.id).filter(Boolean).join(",")}')">Open in Analyzer</button></div></div>`;});
- // buy targets
- const B=iBuyTargets().slice(0,12);
- h+=`<div class="iq-sec" style="color:var(--green)">🎯 Buy targets <span class="ct">ascending usage + market hasn't moved = window open</span></div>`;
- if(!B.length)h+=`<div class="dim">No clear usage risers on other rosters this week.</div>`;
- B.forEach(b=>{const p=b.p,o=offerFor(p),vv=iVerdict(p);
-  const now=`${b.why.slice(0,3).join(" · ")}. ${b.trp<=0.02?`Market ${b.trp<0?"down":"flat"} (${sgn(Math.round(b.trp*100))}% 30d) — the price hasn't caught up.`:`Market already +${Math.round(b.trp*100)}% — move before it climbs further.`}${b.need?` Fills your ${p.pos} need.`:""}${b.sched.easy>=3?` ${b.sched.easy} soft matchups ahead — his price rises after them, buy first.`:b.sched.hard>=3?` ${b.sched.hard} tough matchups ahead — a quiet stretch could make him cheaper; open low.`:""}`;
-  h+=`<div class="iq-card" style="border-left-color:var(--green)"><div class="iq-hd">${posBadge(p.pos)}<span class="iq-nm">${nmLink(p)}</span>${injTag(p.inj)}<span class="iq-pill iq-g">Buy</span>${ownerChip(b.owner.rid)}</div>
-   <div class="meta" style="margin-top:3px;font-size:12px;color:var(--muted);display:flex;gap:7px;flex-wrap:wrap">${teamBadge(p.tm)}${p.age?`<span>Age ${p.age}</span>`:""}<span>${esc(role(p,b.s))}</span><span>${valLine(p)}</span><span>Owner ${esc(b.owner.team)} (${b.owner.rec.w}-${b.owner.rec.l}, ${teamMode(b.owner)})</span></div>
-   <div class="iq-why"><b>Why now:</b> ${now}</div>${strip(p,b.s)}${vv?facts(vv.facts):""}
-   ${o?`<div class="iq-side" style="margin-top:8px"><h5>Offer ${o.fromSells?"(built from your sell list)":"(best value match)"} · ${fmt(o.total)} for ${fmt(p.blend)}</h5>${pieces(o.items)}</div>`:""}
-   <div class="iq-btns">${o?`<button class="iq-btn pri" onclick="prefillTrade(${b.owner.rid},'${p.id}','${o.items.map(i=>i.id).filter(Boolean).join(",")}')">Open in Analyzer</button>`:""}<button class="iq-btn" onclick="openPlayer('${p.id}')">More packages</button></div></div>`;});
- // sell timing
- const SL=mySellables().filter(x=>x.v.act!=="CUT");
- h+=`<div class="iq-sec" style="color:var(--red)">💰 Sell timing <span class="ct">who to call and when</span></div>`;
- if(!SL.length)h+=`<div class="dim">Nothing on your roster flags as a sell right now.</div>`;
- SL.forEach(x=>{const su=suitors(x.p);const idea=(sellIdeas(x.p)||[])[0];
-  h+=`<div class="iq-card" style="border-left-color:var(--red)"><div class="iq-hd">${posBadge(x.p.pos)}<span class="iq-nm">${nmLink(x.p)}</span>${pill(x.v)}</div><div class="iq-why">${x.v.why}</div>${facts(x.v.facts)}${x.v.timing?`<div class="iq-timing">⏱ ${x.v.timing}</div>`:""}
-   ${su.length?`<div class="reason" style="margin-top:8px"><b>Call:</b> ${su.map(s=>`${esc(s.r.team)} <span class="dim">(${s.r.rec.w}-${s.r.rec.l}, ${ord(s.rk)} in ${x.p.pos}, ${s.mode})</span>`).join(" · ")}</div>`:""}
-   ${idea?`<div class="iq-side" style="margin-top:8px"><h5>Ask ${esc(idea.from)} for · ${fmt(idea.total)}</h5>${pieces(idea.items)}</div>`:""}</div>`;});
- return h;}
-
-/* ---------- TAB: Live Alerts ---------- */
-function rLiveAlerts(){
- let h=intelHeader("Live Alerts","🧠 Injuries · Opponent · Opportunities","Injury designations straight from Sleeper, your opponent's hurt starters, and league-wide roles that just opened up. Hit ↻ Refresh for the newest designations.");
- if(!IW.ready)return h+loadingCard();
- const A=iAlerts();
- h+=`<div class="iq-sec" style="color:var(--red)">🚑 Your roster <span class="ct">${A.mine.length} flagged</span></div>`;
- if(!A.mine.length)h+=`<div class="dim">Clean bill of health on your roster.</div>`;
- A.mine.forEach(a=>{const p=a.p;h+=`<div class="iq-card" style="border-left-color:${a.sev>=2?"var(--red)":"var(--yellow)"}"><div class="iq-hd">${posBadge(p.pos)}<span class="iq-nm">${nmLink(p)}</span>${injTag(p.inj)}<span class="iq-pill ${a.starter?"iq-r":"iq-n"}">${a.starter?"In your lineup":"Bench"}</span></div>
-  <div class="iq-why">${esc(p.inj)}${bodyPart(p.id)}.${a.s?` Was ${r1(a.s.l3)} ppg over his last 3.`:""} ${a.starter?(a.sev>=2?"<b>Swap him out before lock.</b>":"Monitor the final status; have the pivot ready."):""} ${a.alt&&a.starter?`Best healthy pivot: <b>${nmLink(a.alt.q)}</b> (${a.alt.q.pos}, ${a.alt.s?r1(a.alt.s.l3)+" ppg L3":"no 2026 stats"}).`:""}</div></div>`;});
- h+=`<div class="iq-sec" style="color:var(--green)">🎯 Opponent this week ${A.oppTeam?`<span class="ct">${esc(A.oppTeam)}</span>`:""}</div>`;
- if(!A.oppTeam)h+=`<div class="dim">No head-to-head matchup found for Week ${S.week}.</div>`;
- else if(!A.opp.length)h+=`<div class="dim">${esc(A.oppTeam)}'s starters are all healthy — no edge there.</div>`;
- A.opp.forEach(a=>h+=`<div class="iq-card" style="border-left-color:var(--green)"><div class="iq-hd">${posBadge(a.p.pos)}<span class="iq-nm">${nmLink(a.p)}</span>${injTag(a.p.inj)}</div><div class="iq-why">Starting for ${esc(a.team)} but ${esc(a.p.inj)}${bodyPart(a.p.id)}.${a.s?` He's been worth ${r1(a.s.l3)} ppg lately`:""} — ${/^(out|ir|doubt)/i.test(a.p.inj)?"if they don't catch it, that's a near-zero slot. Your advantage.":"a downgrade even if he plays."}</div></div>`);
- h+=`<div class="iq-sec" style="color:var(--blue)">📈 League-wide openings <span class="ct">injured high-share players → who inherits the work</span></div>`;
- if(!A.league.length)h+=`<div class="dim">No major role vacancies this week.</div>`;
- A.league.slice(0,10).forEach(a=>{const p=a.p,key=p.pos==="RB"?"cshL":"shL";
-  h+=`<div class="iq-card" style="border-left-color:var(--blue)"><div class="iq-hd">${teamBadge(p.tm)}<span class="iq-nm">${nmLink(p)}</span>${injTag(p.inj)}<span class="dim" style="font-size:12px">${p.pos} · ${pc(a.s[key])} ${p.pos==="RB"?"carry":"target"} share L3 · ${r1(a.s.opL)} ${p.pos==="RB"?"touches":"tgts"}/g</span></div>
-   ${a.next.map(n=>`<div class="reason" style="margin-top:6px">→ <b>${nmLink(n.p)}</b> ${ownerChip(n.own)} <span class="dim">${pc(n.s[key])} share · ${pc(n.s.snpL)} snaps · ${r1(n.s.l3)} ppg L3 · value ${fmt(n.p.blend)}</span><br><span style="font-size:12.5px">${n.own==null?"<b style='color:var(--green)'>Free agent — claim him now.</b>":n.own===CFG.MYRID?"<b style='color:var(--blue)'>Already yours — start him and enjoy the volume bump.</b>":n.p.blend<2500?`Cheap ask on ${esc(ownerName(n.own))} — his value hasn't priced in the vacated role yet.`:`On ${esc(ownerName(n.own))} — they know; expect to pay.`}</span></div>`).join("")}</div>`;});
- h+=`<div class="iq-sec" style="color:var(--yellow)">🧲 Waiver usage spikes <span class="ct">unrostered in your league, real snaps</span></div>`;
- if(!A.waiver.length)h+=`<div class="dim">Nobody on waivers is seeing starter usage.</div>`;
- A.waiver.forEach(a=>{const p=a.p,s=a.s;h+=`<div class="iq-card" style="border-left-color:var(--yellow)"><div class="iq-hd">${posBadge(p.pos)}<span class="iq-nm">${nmLink(p)}</span>${teamBadge(p.tm)}<span class="iq-pill iq-g">Free agent</span></div>${facts(iFacts(p,s).slice(0,4))}${strip(p,s)}</div>`;});
- if(A.trending.length){h+=`<div class="iq-sec" style="color:var(--purple)">🔥 Trending adds across Sleeper <span class="ct">last 24h</span></div><div class="iq-facts">${A.trending.map(t=>`<span class="iq-fact ${t.own==null?"g":""}" data-pid="${t.p.id}" style="cursor:pointer">${esc(t.p.name)} ${t.p.pos} · ${fmt(t.n)} adds · ${t.own==null?"FA":esc(ownerName(t.own))}</span>`).join("")}</div>`;}
- return h;}
-
-/* ---------- TAB: Schedule Strength ---------- */
-function rSOS(){
- let h=intelHeader("Schedule Strength","🧠 Next 4 weeks","Each opponent ranked by fantasy points allowed to that position this season (1st = softest). Green = soft, red = tough. Feeds start/sit and trade timing.");
- if(!IW.ready)return h+loadingCard();
- const list=me().players.map(P).filter(p=>POS4.includes(p.pos)).map(p=>({p,sc:iSched(p,4),v:iVerdict(p)}));
- const sellSoft=list.filter(x=>x.v&&["SELL HIGH","SELL"].includes(x.v.act)&&x.sc.leadEasy>=2);
- const buyHard=list.filter(x=>x.sc.hard>=3);
- if(sellSoft.length)h+=`<div class="iq-card" style="border-left-color:var(--red)"><div class="big" style="font-size:15px">Sell after the soft stretch</div><div class="reason">${sellSoft.map(x=>`<b>${nmLink(x.p)}</b> (${x.sc.cells.slice(0,x.sc.leadEasy).map(c=>c.opp).join(", ")})`).join(" · ")} — let the easy matchups inflate the box score, then sell into it.</div></div>`;
- if(buyHard.length)h+=`<div class="iq-card" style="border-left-color:var(--yellow)"><div class="big" style="font-size:15px">Brutal stretch — temper start expectations</div><div class="reason">${buyHard.map(x=>`<b>${nmLink(x.p)}</b>`).join(" · ")} face 3+ tough defenses in the next 4. Don't panic-sell during it; the dip is the schedule.</div></div>`;
- ["QB","RB","WR","TE"].forEach(pos=>{const L=list.filter(x=>x.p.pos===pos).sort((a,b)=>(b.sc.easy-b.sc.hard)-(a.sc.easy-a.sc.hard)||b.p.blend-a.p.blend);if(!L.length)return;
-  h+=`<div class="iq-sec">${posBadge(pos)} <span class="ct">${L.length} players</span></div>`;
-  L.forEach(x=>{const s=iSum(x.p.id);h+=`<div class="iq-card" style="padding:10px 12px;border-left-color:${x.sc.easy>=3?"var(--green)":x.sc.hard>=3?"var(--red)":"var(--line)"}"><div class="iq-hd"><span class="iq-nm" style="font-size:15px">${nmLink(x.p)}</span>${injTag(x.p.inj)}${x.v?pill(x.v):""}<span class="dim" style="font-size:12px">${s?r1(s.l3)+" ppg L3":""}</span></div>${sosStrip(x.p)}</div>`;});});
- return h;}
-
-/* ---------- Dashboard briefing: the hard decisions, up top ---------- */
-function dashBrief(){
- if(!IW.ready)return `<div class="card" style="margin-bottom:12px;border-left:4px solid var(--blue)"><div class="big" style="font-size:15px">🧠 War Room Intel</div><div class="reason">${IW.err?"Intel unavailable: "+esc(IW.err):"Loading usage trends, verdicts and alerts…"}</div></div>`;
- const items=[];
- const mine=me().players.map(P).filter(p=>POS4.includes(p.pos)).map(p=>({p,v:iVerdict(p)})).filter(x=>x.v);
- const sh=mine.filter(x=>x.v.act==="SELL HIGH").sort((a,b)=>b.p.blend-a.p.blend)[0]||mine.filter(x=>x.v.act==="SELL").sort((a,b)=>b.p.blend-a.p.blend)[0];
- if(sh)items.push({ic:"💰",clr:"var(--red)",t:`${sh.v.act}: ${nmLink(sh.p)}`,b:sh.v.why,go:"verdicts"});
- const bt=iBuyTargets()[0];if(bt)items.push({ic:"🎯",clr:"var(--green)",t:`Buy: ${nmLink(bt.p)} <span class="dim">(${esc(bt.owner.team)})</span>`,b:bt.why.slice(0,2).join(" · ")+(bt.need?` · fills your ${bt.p.pos} need`:""),go:"tradeplan"});
- const A=iAlerts();const inj=A.mine.find(a=>a.starter);if(inj)items.push({ic:"🚑",clr:"var(--yellow)",t:`${nmLink(inj.p)} is ${esc(inj.p.inj)} — in your lineup`,b:inj.alt?`Pivot: ${esc(inj.alt.q.name)} (${inj.alt.s?r1(inj.alt.s.l3)+" ppg L3":"—"}).`:"Check his status before lock.",go:"livealerts"});
- const op=A.opp.find(a=>/^(out|ir|doubt)/i.test(a.p.inj))||A.opp[0];if(op)items.push({ic:"🎯",clr:"var(--green)",t:`Opponent edge: ${nmLink(op.p)} ${esc(op.p.inj)}`,b:`${esc(op.team)} has him in their lineup.`,go:"livealerts"});
- const up=mine.filter(x=>x.v.act==="HOLD ↑").sort((a,b)=>b.p.blend-a.p.blend)[0];if(up)items.push({ic:"📈",clr:"var(--green)",t:`Don't sell: ${nmLink(up.p)}`,b:up.v.why,go:"verdicts"});
- const lg=A.league.find(a=>a.next.some(n=>n.own==null||n.own===CFG.MYRID));if(lg){const n=lg.next.find(n=>n.own==null||n.own===CFG.MYRID);items.push({ic:"🧲",clr:"var(--blue)",t:`${nmLink(lg.p)} ${esc(lg.p.inj)} → ${nmLink(n.p)} ${n.own==null?"is a free agent":"is yours"}`,b:`${pc(n.s[lg.p.pos==="RB"?"cshL":"shL"])} share, ${pc(n.s.snpL)} snaps — role about to grow.`,go:"livealerts"});}
- let h=`<div class="card" style="margin-bottom:12px;border-left:4px solid var(--blue)"><div class="row" style="justify-content:space-between"><div class="big" style="font-size:16px">🧠 Hard decisions this week</div><span class="dim" style="font-size:11.5px">stats thru W${IW.ws[IW.ws.length-1]||0}${IW.deadline&&S.week<=IW.deadline?` · deadline W${IW.deadline}`:""}</span></div>`;
- if(!items.length)h+=`<div class="reason">No urgent moves — roster usage is stable.</div>`;
- items.slice(0,5).forEach(it=>h+=`<div style="display:flex;gap:9px;align-items:flex-start;margin-top:9px;padding-top:9px;border-top:1px solid var(--line)"><div style="font-size:18px">${it.ic}</div><div style="min-width:0;flex:1"><div style="font-weight:600;color:${it.clr}">${it.t}</div><div class="reason" style="margin-top:2px">${it.b}</div></div><button class="iq-btn" style="padding:5px 9px" onclick="go('${it.go}')">→</button></div>`);
- return h+`<div class="iq-btns" style="margin-top:11px"><button class="iq-btn pri" onclick="go('intel')">Player Intel</button><button class="iq-btn" onclick="go('verdicts')">Buy/Sell/Hold</button><button class="iq-btn" onclick="go('tradeplan')">Trade Plan</button><button class="iq-btn" onclick="go('livealerts')">Live Alerts</button></div></div>`;}
-
-/* ---------- player modal: add the intel block ---------- */
-function modalBlock(p){const v=iVerdict(p);const s=v&&v.s;if(!s)return"";
- return `<div class="iq-card" style="border-left-color:${v.clr};margin:4px 0 10px"><div class="iq-hd"><span class="big" style="font-size:14px">🧠 Usage intel</span>${pill(v)}<span class="iq-arrow" style="color:${trendArrow(s).c}">${trendArrow(s).a}</span><span class="dim" style="font-size:12px">${esc(role(p,s))}</span></div><div class="iq-why">${v.why}</div>${strip(p,s)}${useGrid(p,s)}${facts(v.facts)}${ctxPills(v.ctx)}${sosStrip(p)}${v.timing?`<div class="iq-timing">⏱ ${v.timing}</div>`:""}</div>`;}
-
-/* ---------- wire into the engine ---------- */
-RENDER.intel=rIntel;RENDER.verdicts=rVerdicts;RENDER.tradeplan=rTradePlan;RENDER.livealerts=rLiveAlerts;RENDER.sos=rSOS;
-NAV.splice(1,0,["🧠 INTEL ★ NEW",[["intel","Player Intel"],["verdicts","Buy / Sell / Hold"],["tradeplan","Trade Plan"],["livealerts","Live Alerts"],["sos","Schedule Strength"]]]);
-Object.assign(NAVLABEL,{intel:"Player Intel",verdicts:"Buy / Sell / Hold",tradeplan:"Trade Plan",livealerts:"Live Alerts",sos:"Schedule Strength"});
-const _dash=RENDER.dash;RENDER.dash=function(){const base=_dash();const brief=dashBrief();const i=base.indexOf('<div class="lead">');if(i<0)return brief+base;const j=base.indexOf("</div>",i)+6;return base.slice(0,j)+brief+base.slice(j);};
-const _buySell=buySell;buySell=function(p){try{if(IW.ready&&me().players.includes(p.id)){const v=iVerdict(p);if(v)return {cls:v.tag,label:v.lbl};}}catch(e){}return _buySell(p);};
-const _open=openPlayer;openPlayer=function(id){_open(id);try{if(!IW.ready)return;const sh=document.getElementById("sheet");const g=sh&&sh.querySelector(".grid.cards");const b=modalBlock(P(id));if(g&&b)g.insertAdjacentHTML("afterend",b);}catch(e){console.error(e);}};
-window.openPlayer=openPlayer;
-
-/* ---------- load + live refresh ---------- */
-async function loadFC(){try{const fc=await gj(FC+(FC.includes("?")?"&":"?")+"cb="+Date.now());IW.fc={};fc.forEach(x=>{const sid=x.player&&x.player.sleeperId;if(sid)IW.fc[sid]={v:x.value,t:x.trend30Day||0};});IW.vcache={};}catch(e){}}
-async function loadTrending(){try{IW.trending=await gj(`${B}/players/nfl/trending/add?lookback_hours=24&limit=40`);}catch(e){IW.trending=[];}}
-async function loadDeadline(){try{const lg=await gj(`${B}/league/${CFG.LID}`);IW.deadline=lg.settings&&lg.settings.trade_deadline||null;}catch(e){}}
-function stamp(){return new Date().toLocaleTimeString("en-US",{hour:"numeric",minute:"2-digit"});}
-async function intelStart(){
- try{
-  const t0=Date.now();while(!S.statsLoaded&&Date.now()-t0<25000)await new Promise(r=>setTimeout(r,300));
-  if(!S.statsLoaded)await loadStatsAll();
-  await Promise.all([loadFC(),loadTrending(),loadDeadline()]);
-  iBuild();IW.ready=true;IW.at=stamp();IW.liveAt=stamp();paint();
- }catch(e){IW.err=String(e&&e.message||e);console.error("intel",e);paint();}
-}
-async function liveTick(){ // in-progress week box scores
- try{const sw=await gj(`${B}/stats/nfl/regular/${S.season}/${S.week}?cb=${Date.now()}`);S.statsByWeek[S.week]=sw;IW.liveAt=stamp();
-  if(["intel","verdicts","dash","livealerts"].includes(CUR))paint();}catch(e){}}
-async function injTick(){ // fresh injury designations (big file — only on demand / every 30 min while visible)
- try{const pl=await gj(`${B}/players/nfl?cb=${Date.now()}`);S.players=pl;enrich();IW.sum={};iBuild();IW.liveAt=stamp();if(String(CUR).match(/intel|verdicts|livealerts|tradeplan|dash|sos/))paint();}catch(e){}}
-const _refresh=window.doRefresh;window.doRefresh=async function(){await _refresh();if(!IW.ready)return;await Promise.all([loadFC(),loadTrending(),liveTick(),injTick()]);};
-setInterval(()=>{if(IW.ready&&document.visibilityState==="visible")liveTick();},5*60*1000);
-setInterval(()=>{if(IW.ready&&document.visibilityState==="visible")injTick();},30*60*1000);
-(function wait(){if(typeof S!=="undefined"&&S.loaded)intelStart();else setTimeout(wait,300);})();
-})();
-
-
-/* ---------- TAB: Sim Projections ---------- */
-(function(){
-"use strict";
-
-window.SP = {q:"", res:null, pid:null, pobj:null};
-
-function bmNoise(){
-  let u=0,v=0;
-  while(!u) u=Math.random();
-  while(!v) v=Math.random();
-  return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v);
-}
-
-function pprScore(s, pos){
-  let sc = (s.rec||0)*1 + (s.rec_yd||0)*0.1 + (s.rec_td||0)*6
-         + (s.rush_yd||0)*0.1 + (s.rush_td||0)*6
-         + (s.pass_yd||0)*0.04 + (s.pass_td||0)*4
-         - (s.pass_int||0)*2;
-  if(pos==="TE") sc += (s.rec||0)*0.5;
-  return sc;
-}
-
-function runSims(pid, pos){
-  const base = (S.proj && S.proj[pid]) ? S.proj[pid] : {};
-
-  // Recent form: last 3 weeks ratio
-  let recentRatio = 1;
-  const allWeeks = S.statsByWeek ? Object.keys(S.statsByWeek).map(Number).sort((a,b)=>b-a) : [];
-  const ws = allWeeks.slice(0,3);
-  let totA=0, totB=0;
-  ws.forEach(w=>{
-    const wst = S.statsByWeek[w] && S.statsByWeek[w][pid];
-    if(wst){ totA += pprScore(wst, pos); totB += pprScore(base, pos); }
-  });
-  if(totB > 1) recentRatio = totA / totB;
-
-  const blend = 0.6 + 0.4 * recentRatio;
-  const keys = ['rec_tgt','rec','rec_yd','rec_td','rush_att','rush_yd','rush_td','pass_att','pass_cmp','pass_yd','pass_td','pass_int'];
-  const adj = {};
-  keys.forEach(k => adj[k] = (base[k]||0) * blend);
-
-  const sdFrac = {
-    rec_tgt:0.30, rec:0.35, rec_yd:0.40, rec_td:0.90,
-    rush_att:0.20, rush_yd:0.35, rush_td:0.80,
-    pass_att:0.25, pass_cmp:0.25, pass_yd:0.25, pass_td:0.60, pass_int:0.60
-  };
-
-  const scores = [];
-  for(let i=0;i<2000;i++){
-    const s = {};
-    keys.forEach(k=>{
-      const mu = adj[k]||0;
-      s[k] = mu===0 ? 0 : Math.max(0, mu + bmNoise()*(mu*(sdFrac[k]||0.3)));
-    });
-    scores.push(pprScore(s, pos));
-  }
-  scores.sort((a,b)=>a-b);
-
-  const pct = p => scores[Math.floor(p/100*1999)];
-  let sum=0; for(let i=0;i<2000;i++) sum+=scores[i];
-  const mean = sum/2000;
-
-  return {p10:pct(10), p25:pct(25), median:pct(50), p75:pct(75), p90:pct(90), mean, stats:adj, pos};
-}
-
-function r1(v){ return isNaN(+v)?"-":(+v).toFixed(1); }
-function r0(v){ return isNaN(+v)?"-":String(Math.round(+v)); }
-
-function simVerdict(med){
-  if(med>=20) return {icon:"🔥",label:"START",bg:"var(--green)"};
-  if(med>=15) return {icon:"✅",label:"START",bg:"var(--green)"};
-  if(med>=10) return {icon:"⚠️",label:"FLEX ONLY",bg:"var(--yellow)"};
-  return {icon:"🪑",label:"SIT",bg:"var(--red)"};
-}
-
-window.spType = function(val){
-  SP.q = val.trim();
-  const dd = document.getElementById("sp-dd");
-  if(!dd) return;
-  if(!SP.q){dd.style.display="none";return;}
-  const q = SP.q.toLowerCase().replace(/ /g,"");
-  const results = Object.values(S.players||{})
-    .filter(p=>p.search_full_name && p.search_full_name.includes(q))
-    .sort((a,b)=>(a.search_rank||9999)-(b.search_rank||9999))
-    .slice(0,8);
-  if(!results.length){
-    dd.innerHTML=`<div style="padding:10px;color:var(--dim)">No players found</div>`;
-    dd.style.display="block";return;
-  }
-  dd.innerHTML = results.map(p=>
-    `<div onclick="spSim('${p.id}','${p.pos||''}')" style="padding:10px 12px;cursor:pointer;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:8px;transition:background .15s" onmouseover="this.style.background='var(--line)'" onmouseout="this.style.background=''">
-      <span style="font-size:11px;font-weight:700;padding:2px 6px;border-radius:3px;background:var(--line);color:var(--fg)">${p.pos||"?"}</span>
-      <span style="font-weight:600">${p.first_name||""} ${p.last_name||""}</span>
-      <span style="font-size:12px;color:var(--dim);margin-left:auto">${p.team||"FA"}</span>
-    </div>`
-  ).join("");
-  dd.style.display="block";
-};
-
-window.spSim = function(id, pos){
-  SP.pid = id;
-  SP.pobj = (S.players||{})[id]||null;
-  SP.res = runSims(id, pos||(SP.pobj&&SP.pobj.pos)||"WR");
-  const dd = document.getElementById("sp-dd");
-  if(dd) dd.style.display="none";
-  paint();
-};
-
-window.spBack = function(){
-  SP.res=null; SP.pid=null; SP.pobj=null; SP.q="";
-  paint();
-};
-
-function statGrid(res){
-  const s=res.stats, pos=res.pos;
-  let rows=[];
-  if(pos==="QB"){
-    rows=[["Pass Att",r0(s.pass_att)],["Compl.",r0(s.pass_cmp)],["Pass Yds",r0(s.pass_yd)],["Pass TD",r1(s.pass_td)],["INT",r1(s.pass_int)],["Rush Yds",r0(s.rush_yd)]];
-  } else if(pos==="RB"){
-    rows=[["Carries",r0(s.rush_att)],["Rush Yds",r0(s.rush_yd)],["Rush TD",r1(s.rush_td)],["Rec",r0(s.rec)],["Rec Yds",r0(s.rec_yd)],["Rec TD",r1(s.rec_td)]];
-  } else {
-    rows=[["Targets",r0(s.rec_tgt)],["Rec",r0(s.rec)],["Rec Yds",r0(s.rec_yd)],["Rec TD",r1(s.rec_td)]];
-  }
-  return `<div style="display:grid;grid-template-columns:repeat(${rows.length<=4?rows.length:3},1fr);gap:8px;margin:12px 0 4px">
-    ${rows.map(([lbl,val])=>`<div style="background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px 6px;text-align:center">
-      <div style="font-size:19px;font-weight:800;color:var(--fg)">${val}</div>
-      <div style="font-size:10.5px;color:var(--dim);margin-top:3px">${lbl}</div>
-    </div>`).join("")}
-  </div>`;
-}
-
-function rSimProj(){
-  let h=`<div class="lead">🎲 Sim Projections</div><div class="sub">Monte Carlo projections · 2,000 simulations · PPR scoring</div>`;
-  if(!S.loaded) return h+`<div class="card"><div class="reason">Loading player data…</div></div>`;
-
-  if(SP.res && SP.pobj){
-    const p=SP.pobj, res=SP.res, verd=simVerdict(res.median);
-    const cols=[
-      ["P10 Floor",res.p10,"var(--red)"],
-      ["P25",res.p25,"var(--yellow)"],
-      ["Median",res.median,"var(--blue)"],
-      ["Mean",res.mean,"var(--blue)"],
-      ["P75",res.p75,"var(--green)"],
-      ["P90 Ceil",res.p90,"var(--green)"]
-    ];
-    h+=`<div class="card">
-      <div style="display:flex;align-items:center;gap:10px;margin-bottom:16px;flex-wrap:wrap">
-        <button onclick="spBack()" style="background:var(--line);border:none;border-radius:6px;padding:6px 12px;color:var(--fg);cursor:pointer;font-size:13px;flex-shrink:0">← Back</button>
-        <div style="flex:1;min-width:0"><span style="font-weight:700;font-size:17px">${p.first_name||""} ${p.last_name||""}</span> <span style="font-size:12px;color:var(--dim)">${p.pos||""} · ${p.team||"FA"}</span></div>
-        <div style="background:${verd.bg};color:#fff;padding:7px 16px;border-radius:8px;font-weight:700;font-size:14px;flex-shrink:0">${verd.icon} ${verd.label}</div>
-      </div>
-      <div style="font-size:11.5px;color:var(--dim);font-weight:600;text-transform:uppercase;letter-spacing:.5px;margin-bottom:8px">Score Range (PPR pts)</div>
-      <div style="display:grid;grid-template-columns:repeat(6,1fr);gap:6px;margin-bottom:16px">
-        ${cols.map(([lbl,val,clr])=>`<div style="background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:9px 4px;text-align:center">
-          <div style="font-size:16px;font-weight:800;color:${clr}">${(+val).toFixed(1)}</div>
-          <div style="font-size:9.5px;color:var(--dim);margin-top:3px;line-height:1.3">${lbl}</div>
-        </div>`).join("")}
-      </div>
-      <div style="font-size:11.5px;color:var(--dim);font-weight:600;text-transform:uppercase;letter-spacing:.5px;margin-bottom:4px">Projected Stat Line (expected)</div>
-      ${statGrid(res)}
-    </div>`;
-    return h;
-  }
-
-  // Search + roster quick-picks
-  const rosterPids = (typeof me==="function" ? (me().players||[]) : []);
-  const roster = rosterPids.map(id=>(S.players||{})[id]).filter(p=>p&&["QB","RB","WR","TE"].includes(p.pos));
-
-  h+=`<div class="card">
-    <div style="font-weight:600;margin-bottom:8px">Search any player</div>
-    <div style="position:relative">
-      <input id="sp-input" type="text" placeholder="e.g. Jakobi Meyers…" value="${SP.q.replace(/"/g,'&quot;')}"
-        style="width:100%;box-sizing:border-box;background:var(--bg);border:1.5px solid var(--line);border-radius:8px;padding:11px 13px;font-size:15px;color:var(--fg);outline:none"
-        oninput="spType(this.value)"
-        onfocus="if(this.value.trim())spType(this.value)"
-      />
-      <div id="sp-dd" style="display:none;position:absolute;top:calc(100% + 4px);left:0;right:0;background:var(--card);border:1px solid var(--line);border-radius:8px;z-index:50;max-height:320px;overflow-y:auto;box-shadow:0 4px 20px rgba(0,0,0,.35)"></div>
-    </div>
-  </div>`;
-
-  if(roster.length){
-    h+=`<div class="card">
-      <div style="font-size:11.5px;color:var(--dim);font-weight:600;text-transform:uppercase;letter-spacing:.5px;margin-bottom:10px">Quick pick — your roster</div>
-      <div style="display:flex;flex-wrap:wrap;gap:7px">
-        ${roster.map(p=>`<button onclick="spSim('${p.id}','${p.pos}')" style="background:var(--line);border:none;border-radius:6px;padding:7px 12px;color:var(--fg);cursor:pointer;font-size:13px;font-weight:600;transition:background .15s" onmouseover="this.style.background='var(--accent)'" onmouseout="this.style.background='var(--line)'">
-          <span style="font-size:10px;opacity:.55">${p.pos}</span> ${(p.last_name||p.first_name||"?")}
-        </button>`).join("")}
-      </div>
-    </div>`;
-  }
-
-  return h;
-}
-
-RENDER.simproj = rSimProj;
-NAV.splice(NAV.length-1, 0, ["🎲 SIM",[["simproj","Sim Projections"]]]);
-Object.assign(NAVLABEL, {simproj:"Sim Projections"});
-})();
-
-</script>
-</html>
+</script></html>
